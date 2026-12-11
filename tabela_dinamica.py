@@ -28,6 +28,7 @@ from PyQt5.QtWidgets import (
     QTreeWidget, QTreeWidgetItem, QHeaderView, QSplitter,
     QAbstractItemView, QStatusBar, QFrame,
     QMenu, QWidgetAction, QDateEdit, QListWidget, QListWidgetItem,
+    QScrollArea,
     QInputDialog, QDialog, QDialogButtonBox, QShortcut,
 )
 from PyQt5.QtCore import Qt, QSize, QSortFilterProxyModel, QDate
@@ -2445,50 +2446,203 @@ class AbaPivot(QWidget):
             "expandidos": list(self._expandidos),
         }})
 
-    # ── menu de exclusão de itens ─────────────────────────
+    # ── janela de exclusão de itens ───────────────────────
+    @staticmethod
+    def _ordem_item(s):
+        """Ordena números como números (Ano, Mês) e textos sem diferenciar
+        maiúsculas/minúsculas."""
+        try:
+            return (0, float(s), "")
+        except ValueError:
+            return (1, 0.0, s.lower())
+
     def _abrir_menu_exclusao(self, linha: int):
         df = self._carregar_df()
         if df is None or df.empty:
             return
-        campo = self._row1.currentText() if linha == 1 else self._row2.currentText()
-        if campo == "(nenhuma)":
+        campo1 = self._row1.currentText()
+        campo  = campo1 if linha == 1 else self._row2.currentText()
+        if campo == "(nenhuma)" or campo not in df.columns:
             return
         excluidos = self._excluidos1 if linha == 1 else self._excluidos2
-        btn      = self._btn_excl1  if linha == 1 else self._btn_excl2
+        btn       = self._btn_excl1  if linha == 1 else self._btn_excl2
 
-        itens = sorted(df[campo].dropna().unique().tolist(), key=str)
+        # Lista só o que pode aparecer na tabela: respeita os Filtros de
+        # Relatório e, na Linha 2, os grupos excluídos na Linha 1 (ex.: com só
+        # "Alimentação" na Linha 1, a Linha 2 lista só os subitens dela).
+        base = self._aplicar_filtros_relatorio(df)
+        restrito = False
+        if (linha == 2 and self._excluidos1 and campo1 != campo
+                and campo1 in base.columns):
+            base = base[~base[campo1].astype(str).isin(self._excluidos1)]
+            restrito = True
+        visiveis = sorted({str(v) for v in base[campo].dropna().unique()},
+                          key=self._ordem_item)
+        # itens já excluídos que não aparecem com a seleção atual: continuam
+        # listados (marcados) para que possam ser desmarcados
+        na_base = {str(v) for v in df[campo].dropna().unique()}
+        ocultos = sorted((excluidos & na_base) - set(visiveis),
+                         key=self._ordem_item)
 
-        menu = QMenu(self)
-        menu.setStyleSheet("QMenu { padding:4px; } QCheckBox { padding:4px 8px; }")
+        pop = QFrame(self, Qt.Popup)
+        pop.setAttribute(Qt.WA_DeleteOnClose)
+        pop.setFrameShape(QFrame.StyledPanel)
+        pop.setStyleSheet("QFrame#excl { background: palette(window); }")
+        pop.setObjectName("excl")
+        lay = QVBoxLayout(pop)
+        lay.setContentsMargins(8, 8, 8, 8)
+        lay.setSpacing(6)
 
+        lay.addWidget(QLabel(f"<b>Excluir itens — {campo}</b>"))
+        dica = "Marque o que <b>não</b> deve aparecer na tabela."
+        if restrito:
+            dica += ("<br>Mostrando só os itens dos grupos que estão "
+                     "na tabela (Linha 1).")
+        lbl_dica = QLabel(dica)
+        lbl_dica.setStyleSheet("color:#555; font-size:11px;")
+        lay.addWidget(lbl_dica)
+
+        # botões no topo: sempre visíveis, por maior que seja a lista
+        linha_btn = QHBoxLayout()
+        b_marcar = QPushButton("Marcar todos")
+        b_desmarcar = QPushButton("Desmarcar todos")
+        linha_btn.addWidget(b_marcar)
+        linha_btn.addWidget(b_desmarcar)
+        lay.addLayout(linha_btn)
+
+        busca = QLineEdit()
+        busca.setPlaceholderText("Pesquisar…")
+        busca.setClearButtonEnabled(True)
+        lay.addWidget(busca)
+
+        interno = QWidget()
+        lay_int = QVBoxLayout(interno)
+        lay_int.setContentsMargins(2, 2, 2, 2)
+        lay_int.setSpacing(0)
+
+        estado = {"lote": False}
         checks = []
-        for item in itens:
-            wa = QWidgetAction(menu)
-            chk = QCheckBox(str(item), menu)
-            chk.setChecked(str(item) in excluidos)
-            item_str = str(item)
-            def make_toggle(s, ex):
-                def toggle(checked):
-                    if checked: ex.add(s)
-                    else:        ex.discard(s)
-                    self._gerar()
-                return toggle
-            chk.toggled.connect(make_toggle(item_str, excluidos))
-            wa.setDefaultWidget(chk)
-            menu.addAction(wa)
+
+        def on_toggle(s, marcado):
+            if marcado:
+                excluidos.add(s)
+            else:
+                excluidos.discard(s)
+            if not estado["lote"]:
+                self._gerar()
+
+        def novo_check(s):
+            chk = QCheckBox(s if s.strip() else "(em branco)")
+            chk.setStyleSheet("QCheckBox { padding:3px 6px; }")
+            chk.setChecked(s in excluidos)
+            chk.toggled.connect(lambda m, s=s: on_toggle(s, m))
+            lay_int.addWidget(chk)
             checks.append(chk)
+            return chk
 
-        menu.addSeparator()
-        act_todos = menu.addAction("Marcar todos")
-        act_todos.triggered.connect(lambda: self._marcar_todos_exclusao(checks, True))
-        act_nenhum = menu.addAction("Desmarcar todos")
-        act_nenhum.triggered.connect(lambda: self._marcar_todos_exclusao(checks, False))
+        for s in visiveis:
+            novo_check(s)
+        chk_ocultos = []
+        lbl_ocultos = None
+        if ocultos:
+            lbl_ocultos = QLabel("Já excluídos, fora da seleção atual:")
+            lbl_ocultos.setStyleSheet(
+                "color:#777; font-size:11px; margin-top:6px;"
+                "border-top:1px solid #ccc; padding-top:4px;")
+            lay_int.addWidget(lbl_ocultos)
+            chk_ocultos = [novo_check(s) for s in ocultos]
+        if not checks:
+            vazio = QLabel("Nenhum item com os filtros atuais.")
+            vazio.setStyleSheet("color:#777; padding:6px;")
+            lay_int.addWidget(vazio)
+            b_marcar.setEnabled(False)
+            b_desmarcar.setEnabled(False)
+            busca.setEnabled(False)
+        lay_int.addStretch()
 
-        menu.exec_(btn.mapToGlobal(btn.rect().bottomLeft()))
+        scroll = QScrollArea()
+        scroll.setWidget(interno)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        lay.addWidget(scroll)
 
-    def _marcar_todos_exclusao(self, checks, marcado: bool):
-        for chk in checks:
-            chk.setChecked(marcado)
+        def marcar(valor):
+            # com pesquisa ativa, vale só para os itens encontrados
+            estado["lote"] = True
+            try:
+                for chk in checks:
+                    if not chk.isHidden():
+                        chk.setChecked(valor)
+            finally:
+                estado["lote"] = False
+            self._gerar()
+        b_marcar.clicked.connect(lambda: marcar(True))
+        b_desmarcar.clicked.connect(lambda: marcar(False))
+
+        def filtrar(txt):
+            t = txt.strip().lower()
+            for chk in checks:
+                chk.setHidden(bool(t) and t not in chk.text().lower())
+            if lbl_ocultos is not None:
+                lbl_ocultos.setHidden(all(c.isHidden() for c in chk_ocultos))
+            b_marcar.setText("Marcar encontrados" if t else "Marcar todos")
+            b_desmarcar.setText("Desmarcar encontrados" if t else "Desmarcar todos")
+        busca.textChanged.connect(filtrar)
+
+        QShortcut(QKeySequence(Qt.Key_Escape), pop, pop.close)
+
+        # tamanho: cresce com a lista até ~55% da altura da tela; dali em
+        # diante a lista rola (os botões continuam no topo)
+        pos = btn.mapToGlobal(btn.rect().bottomLeft())
+        tela = QApplication.screenAt(pos) or QApplication.primaryScreen()
+        area = tela.availableGeometry()
+        interno.adjustSize()
+        barra = scroll.verticalScrollBar().sizeHint().width()
+        alt = min(interno.sizeHint().height() + 6, int(area.height() * 0.55))
+        # largura já prevendo o texto maior dos botões ("…encontrados"),
+        # para a janela não mudar de tamanho durante a pesquisa
+        fm = b_marcar.fontMetrics()
+        larg_btn = fm.horizontalAdvance("Desmarcar encontrados") + 24
+        for b in (b_marcar, b_desmarcar):
+            b.setMinimumWidth(larg_btn)
+        larg = min(max(interno.sizeHint().width() + barra + 8,
+                       2 * larg_btn + linha_btn.spacing(), 260), 560)
+        scroll.setFixedSize(larg, max(alt, 60))
+        pop.adjustSize()
+
+        # mantém a janela dentro da tela
+        x = min(pos.x(), area.right() - pop.width())
+        y = pos.y()
+        if y + pop.height() > area.bottom():
+            y = max(area.top(), area.bottom() - pop.height())
+        pop.move(max(area.left(), x), y)
+        pop.show()
+        busca.setFocus()
+
+    def _aplicar_filtros_relatorio(self, df):
+        """Aplica os Filtros de Relatório (Ano, Mês, Categoria, Transação,
+        Sub-Categoria, período e positivos/negativos). Usado ao gerar a
+        tabela e ao montar as listas de "Excluir itens"."""
+        if self._f_ano.currentText()  != "(todos)":
+            df = df[df["Ano"] == int(self._f_ano.currentText())]
+        mes_sel = self._f_mes.currentText()
+        if mes_sel != "(todos)":
+            df = df[df["Mes"] == int(mes_sel.split(" – ")[0])]
+        if self._f_cat.currentText()  != "(todos)":
+            df = df[df["Categoria"]     == self._f_cat.currentText()]
+        if self._f_tran.currentText() != "(todos)":
+            df = df[df["Transacao"]     == self._f_tran.currentText()]
+        if self._f_sub.currentText()  != "(todos)":
+            df = df[df["Sub_Categoria"] == self._f_sub.currentText()]
+        if self._chk_periodo.isChecked():
+            de  = self._dt_de.date().toPyDate()
+            ate = self._dt_ate.date().toPyDate()
+            df = df[(df["_DataDT"].dt.date >= de) & (df["_DataDT"].dt.date <= ate)]
+        if self._rb_pos.isChecked():
+            df = df[df["Valor"] > 0]
+        elif self._rb_neg.isChecked():
+            df = df[df["Valor"] < 0]
+        return df
 
     # ── gerar ─────────────────────────────────────────────
     def _gerar(self):
@@ -2509,22 +2663,8 @@ class AbaPivot(QWidget):
         if df.empty:
             return
 
-        # filtros
-        if self._f_ano.currentText()  != "(todos)":
-            df = df[df["Ano"] == int(self._f_ano.currentText())]
-        mes_sel = self._f_mes.currentText()
-        if mes_sel != "(todos)":
-            df = df[df["Mes"] == int(mes_sel.split(" – ")[0])]
-        if self._f_cat.currentText()  != "(todos)":
-            df = df[df["Categoria"]     == self._f_cat.currentText()]
-        if self._f_tran.currentText() != "(todos)":
-            df = df[df["Transacao"]     == self._f_tran.currentText()]
-        if self._f_sub.currentText()  != "(todos)":
-            df = df[df["Sub_Categoria"] == self._f_sub.currentText()]
-        if self._chk_periodo.isChecked():
-            de  = self._dt_de.date().toPyDate()
-            ate = self._dt_ate.date().toPyDate()
-            df = df[(df["_DataDT"].dt.date >= de) & (df["_DataDT"].dt.date <= ate)]
+        # filtros de relatório (Ano, Mês, Categoria…, período, +/-)
+        df = self._aplicar_filtros_relatorio(df)
 
         # exclusões de itens de linha 1 e linha 2
         row1_campo = self._row1.currentText()
@@ -2533,12 +2673,6 @@ class AbaPivot(QWidget):
             df = df[~df[row1_campo].astype(str).isin(self._excluidos1)]
         if self._excluidos2 and row2_campo in df.columns:
             df = df[~df[row2_campo].astype(str).isin(self._excluidos2)]
-
-        # filtro positivos / negativos
-        if self._rb_pos.isChecked():
-            df = df[df["Valor"] > 0]
-        elif self._rb_neg.isChecked():
-            df = df[df["Valor"] < 0]
 
         if df.empty:
             self._tree.clear()

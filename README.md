@@ -273,9 +273,9 @@ Esse é exatamente o resultado mostrado na imagem acima.
 | Campo | O que faz |
 |---|---|
 | **Linha 1 (grupo)** | A dimensão principal que vira uma linha na tabela (ex: Categoria) |
-| **Excluir itens ▼** (ao lado da Linha 1) | Abre um menu com checkboxes para **esconder** itens específicos daquela dimensão da análise (ex: esconder a categoria "Renda" para ver só as despesas) — veja a seção 5.4 |
+| **Excluir itens ▼** (ao lado da Linha 1) | Abre um menu com checkboxes para **esconder** itens específicos daquela dimensão da análise (ex: esconder a categoria "Renda" para ver só as despesas) — veja a seção 6.4 |
 | **Linha 2 (subgrupo)** | Uma segunda dimensão, opcional, que aparece "dentro" de cada grupo da Linha 1, como uma sub-linha expansível. Escolha `(nenhuma)` para não usar |
-| **Excluir itens ▼** (ao lado da Linha 2) | O mesmo recurso de exclusão, mas para a dimensão da Linha 2 |
+| **Excluir itens ▼** (ao lado da Linha 2) | O mesmo recurso de exclusão, mas para a dimensão da Linha 2 (lista só os itens dos grupos que ficaram na Linha 1) |
 | **Colunas** | A dimensão que vira colunas da tabela (ex: Mês). Escolha `(nenhuma)` para ter uma única coluna de valor |
 | **Agregar** | Como os valores são calculados dentro de cada célula: `sum` (soma), `count` (contagem de lançamentos), `mean` (média), `min` (mínimo) ou `max` (máximo) |
 | **Total Geral** | Mostra/esconde a linha (e coluna) de Total Geral, em verde |
@@ -293,10 +293,22 @@ Você pode usar qualquer um destes campos em Linha 1, Linha 2 ou Colunas:
 
 Às vezes você quer analisar só as despesas, sem a Renda aparecendo misturada — ou quer comparar só algumas categorias específicas. Para isso, clique em **"Excluir itens ▼"** ao lado da Linha 1 (ou Linha 2):
 
-Um menu se abre com uma lista de checkboxes, um para cada valor existente naquela dimensão. Marque os que você quer **esconder** da análise. No final da lista há dois botões úteis:
+Abre-se uma janelinha com uma lista de checkboxes, um para cada valor daquela dimensão. Marque os que você quer **esconder** da análise; a tabela se atualiza na hora.
+
+<img src="manual_assets/11_excluir_itens.png" width="320" alt="Janela Excluir itens">
+
+No topo da janela ficam dois botões, sempre visíveis, mesmo quando a lista é longa:
 
 - **Marcar todos** — esconde tudo de uma vez (útil quando você quer começar do zero e escolher só 1 ou 2 itens para deixar visível, desmarcando-os manualmente depois)
 - **Desmarcar todos** — volta a mostrar tudo
+
+Logo abaixo há um campo **Pesquisar…**: digite parte do nome (ex.: `pedágio`) e a lista mostra só os itens que combinam. Com uma pesquisa ativa, os botões passam a se chamar **Marcar encontrados** / **Desmarcar encontrados** e valem **só para os itens encontrados**. Listas longas ganham barra de rolagem.
+
+A lista mostra **só os itens que podem aparecer na tabela**:
+
+- Ela respeita os **Filtros de Relatório** (seção 6.5). Ex.: com o filtro Ano = 2026, só aparecem itens que têm lançamentos em 2026.
+- Na **Linha 2**, ela respeita também o que foi excluído na **Linha 1**. Ex.: se na Linha 1 você deixou só **Alimentação**, o "Excluir itens" da Linha 2 lista só as subcategorias de Alimentação (Mercado, Restaurante, Padaria…), e não as de todas as categorias.
+- Itens que você **já tinha excluído** e que não aparecem com a seleção atual continuam no fim da lista, marcados, sob o título *"Já excluídos, fora da seleção atual"*, para que você possa desmarcá-los se quiser.
 
 Essa configuração de exclusão é **salva automaticamente** e restaurada na próxima vez que você abrir o programa.
 
