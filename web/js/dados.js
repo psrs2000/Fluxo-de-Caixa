@@ -7,6 +7,7 @@ import {
 } from "./util.js";
 import { toast, preencherSelect, lerConfig, gravarConfig } from "./ui.js";
 import { config } from "./config.js";
+import { exportarExcel, exportarCsv } from "./arquivo.js";
 
 const PASSO = 100;              // lançamentos mostrados por vez
 const NOVA = "__nova__";
@@ -15,6 +16,10 @@ const DIAS_SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 let limite = PASSO;
 let editandoId = null;
 let tipoValor = "saida";
+// modo "Selecionar": excluir / alterar vários de uma vez (como no desktop)
+let selecionando = false;
+const selecionados = new Set();
+let filtradosAtuais = [];
 const $ = (id) => document.getElementById(id);
 
 export function iniciarDados() {
@@ -23,11 +28,17 @@ export function iniciarDados() {
   $("d-busca").oninput = () => { limite = PASSO; desenhar(); };
   $("d-mais").onclick = () => { limite += PASSO; desenhar(); };
   $("d-novo").onclick = () => abrirForm(null);
-  $("d-lista").onclick = (ev) => {
-    const li = ev.target.closest("li[data-id]");
-    if (li) abrirForm(Number(li.dataset.id));
-  };
+  ligarLista();
+  $("d-sel").onclick = () => entrarSelecao();
+  $("d-fim-sel").onclick = sairSelecao;
+  $("d-todos").onclick = alternarTodos;
+  $("d-excluir-sel").onclick = excluirSelecionados;
+  $("d-alterar").onclick = abrirLote;
+  $("d-exportar").onclick = abrirExportar;
+  $("e-excel").onclick = async () => { if (await exportarExcel(ordenados(filtrados()), "lancamentos")) $("dlg-exp").close(); };
+  $("e-csv").onclick = () => { if (exportarCsv(ordenados(filtrados()), "lancamentos")) $("dlg-exp").close(); };
   montarForm();
+  montarLote();
   atualizarFiltros(cfg);
   db.aoMudar(() => { atualizarFiltros(); desenhar(); });
   desenhar();
@@ -59,16 +70,29 @@ function filtrados() {
   });
 }
 
+/** Mesma ordem da tela: mais recentes primeiro. */
+function ordenados(regs) {
+  return regs.map((r) => [chaveData(r), r]).sort((a, b) => b[0] - a[0] || b[1].id - a[1].id).map((x) => x[1]);
+}
+
 function desenhar() {
   const regs = filtrados();
+  filtradosAtuais = regs;
+  // na seleção só vale o que está na lista (nunca apaga o que não se vê pelo filtro)
+  if (selecionando) {
+    const visiveis = new Set(regs.map((r) => r.id));
+    for (const id of [...selecionados]) if (!visiveis.has(id)) selecionados.delete(id);
+  }
   const soma = regs.reduce((s, r) => s + r.Valor, 0);
   $("d-resumo").innerHTML = regs.length
     ? `${regs.length} lançamento${regs.length > 1 ? "s" : ""} · soma <b class="${corValor(soma)}">${fmtValor(soma)}</b>`
     : (db.registros().length ? "Nenhum lançamento com esses filtros."
       : "Nenhum lançamento ainda. Toque em <b>+</b> para lançar, ou traga sua base do computador na aba <b>Arquivo</b>.");
 
-  const ordem = regs.map((r) => [chaveData(r), r]).sort((a, b) => b[0] - a[0] || b[1].id - a[1].id);
-  const mostrar = ordem.slice(0, limite).map((x) => x[1]);
+  const ordem = ordenados(regs);
+  const mostrar = ordem.slice(0, limite);
+  $("d-acoes").hidden = !regs.length || selecionando;
+  $("d-dica").hidden = !regs.length || selecionando;
 
   // soma de cada dia (sobre todos os filtrados, não só os mostrados)
   const somaDia = new Map();
@@ -84,18 +108,20 @@ function desenhar() {
       const p = parseData(dia);
       const sem = p ? DIAS_SEMANA[new Date(p.a, p.m - 1, p.d).getDay()] + ", " : "";
       const sd = somaDia.get(dia);
-      html += `<li class="dia"><span>${esc(sem + dia)}</span><span class="${corValor(sd)}">${fmtValor(sd)}</span></li>`;
+      html += `<li class="dia" data-dia="${esc(dia)}"><span>${esc(sem + dia)}</span><span class="${corValor(sd)}">${fmtValor(sd)}</span></li>`;
       diaAnt = dia;
     }
     const titulo = r.Descricao || r.Sub_Categoria || r.Categoria || "(sem descrição)";
     const sub = [r.Categoria, r.Sub_Categoria].filter(Boolean).join(" › ") + (r.Transacao ? ` · ${r.Transacao}` : "");
     const hora = String(r.Data).slice(11, 16);
-    html += `<li data-id="${r.id}">
+    html += `<li data-id="${r.id}"${selecionados.has(r.id) ? ' class="sel"' : ""}>
       <div class="l-esq"><div class="l-titulo">${esc(titulo)}</div><div class="l-sub">${esc(sub)}</div></div>
       <div class="l-dir"><div class="l-valor ${corValor(r.Valor)}">${fmtValor(r.Valor)}</div><div class="l-hora">${esc(hora)}</div></div>
     </li>`;
   }
   $("d-lista").innerHTML = html;
+  $("d-lista").classList.toggle("selecionando", selecionando);
+  if (selecionando) atualizarBarra();
   const resta = ordem.length - mostrar.length;
   $("d-mais").hidden = resta <= 0;
   $("d-mais").textContent = `Mostrar mais (${resta} restantes)`;
@@ -204,11 +230,7 @@ function lerForm() {
   const [h, mi] = ($("f-hora").value || "00:00").split(":").map(Number);
   if (!a || !m || !d) { alert("Informe a data."); return null; }
   const p = { a, m, d, h: h || 0, mi: mi || 0, s: 0 };
-  // aviso de data longe de hoje (Configurações), como no desktop
-  const dias = diasAteHoje(p), { avisoPassado, avisoFuturo } = config();
-  const aviso = -dias > avisoFuturo ? `${-dias} dia(s) no futuro`
-    : dias > avisoPassado ? `${dias} dia(s) no passado` : null;
-  if (aviso && !confirm(`A data ${montarData({ ...p, h: 0, mi: 0 })} está a ${aviso} de hoje.\n\nTem certeza que está correta?`)) return null;
+  if (!dataConfirmada(p)) return null;
   const limpo = (s) => (s.value === NOVA ? "" : s.value);
   return {
     // sempre com hora, como o "Hoje" do desktop (hh:mm)
@@ -223,9 +245,8 @@ function salvar() {
   if (!reg) return;
   if (editandoId != null) {
     const antes = { ...db.registros().find((r) => r.id === editandoId) };
-    const id = editandoId;
-    db.atualizar(id, reg);
-    toast("Lançamento atualizado.", { texto: "Desfazer", fn: () => db.atualizar(id, antes) });
+    db.atualizar(editandoId, reg);
+    toast("Lançamento atualizado.", { texto: "Desfazer", fn: () => db.restaurarVarios([antes]) });
   } else {
     db.inserir(reg);
     toast(`Lançamento salvo: ${fmtValor(reg.Valor)}`);
@@ -234,14 +255,260 @@ function salvar() {
 }
 
 function excluirAtual() {
-  const reg = { ...db.registros().find((r) => r.id === editandoId) };
-  db.excluir(reg.id);
+  const antes = db.excluirVarios([editandoId]);
   $("dlg-lanc").close();
-  toast("Lançamento excluído.", { texto: "Desfazer", fn: () => db.inserir(reg, reg.id) });
+  toast("Lançamento excluído.", { texto: "Desfazer", fn: () => db.reinserirVarios(antes) });
 }
 
 function duplicarAtual() {
   const reg = db.registros().find((r) => r.id === editandoId);
   $("dlg-lanc").close();
   abrirForm(null, reg);   // mesmos dados, data/hora de agora
+}
+
+/** Aviso de data longe de hoje (limites em Configurações), como no desktop. */
+function dataConfirmada(p) {
+  const dias = diasAteHoje(p), { avisoPassado, avisoFuturo } = config();
+  const aviso = -dias > avisoFuturo ? `${-dias} dia(s) no futuro`
+    : dias > avisoPassado ? `${dias} dia(s) no passado` : null;
+  return !aviso || confirm(`A data ${montarData({ ...p, h: 0, mi: 0, s: 0 })} está a ${aviso} de hoje.\n\nTem certeza que está correta?`);
+}
+
+// ── seleção de vários ─────────────────────────────────────────────────
+function ligarLista() {
+  const lista = $("d-lista");
+  let timer = null, inicio = null, ignorarClique = false;
+  const cancelar = () => { clearTimeout(timer); timer = null; };
+  // tocar e segurar um lançamento também entra na seleção
+  lista.addEventListener("pointerdown", (ev) => {
+    ignorarClique = false;
+    const li = ev.target.closest("li[data-id]");
+    if (!li || selecionando || (ev.pointerType === "mouse" && ev.button !== 0)) return;
+    inicio = [ev.clientX, ev.clientY];
+    timer = setTimeout(() => {
+      timer = null;
+      ignorarClique = true;
+      if (navigator.vibrate) navigator.vibrate(20);
+      entrarSelecao(Number(li.dataset.id));
+    }, 550);
+  });
+  lista.addEventListener("pointermove", (ev) => {
+    if (timer && Math.hypot(ev.clientX - inicio[0], ev.clientY - inicio[1]) > 10) cancelar();
+  });
+  for (const t of ["pointerup", "pointercancel", "pointerleave"]) lista.addEventListener(t, cancelar);
+  lista.addEventListener("contextmenu", (ev) => { if (ev.target.closest("li[data-id]")) ev.preventDefault(); });
+  lista.addEventListener("click", (ev) => {
+    if (ignorarClique) { ignorarClique = false; return; }
+    const li = ev.target.closest("li[data-id]");
+    if (!selecionando) { if (li) abrirForm(Number(li.dataset.id)); return; }
+    if (li) {
+      const id = Number(li.dataset.id);
+      if (selecionados.has(id)) selecionados.delete(id); else selecionados.add(id);
+      li.classList.toggle("sel", selecionados.has(id));
+      atualizarBarra();
+      return;
+    }
+    // tocar no cabeçalho do dia marca/desmarca o dia inteiro
+    const dia = ev.target.closest("li.dia");
+    if (dia) {
+      const ids = filtradosAtuais.filter((r) => String(r.Data).slice(0, 10) === dia.dataset.dia).map((r) => r.id);
+      const todos = ids.every((id) => selecionados.has(id));
+      for (const id of ids) { if (todos) selecionados.delete(id); else selecionados.add(id); }
+      desenhar();
+    }
+  });
+}
+
+function entrarSelecao(id = null) {
+  selecionando = true;
+  selecionados.clear();
+  if (id != null) selecionados.add(id);
+  $("aba-dados").classList.add("modo-sel");
+  $("d-barra-sel").hidden = false;
+  $("d-novo").hidden = true;
+  desenhar();
+}
+
+function sairSelecao() {
+  selecionando = false;
+  selecionados.clear();
+  $("aba-dados").classList.remove("modo-sel");
+  $("d-barra-sel").hidden = true;
+  $("d-novo").hidden = false;
+  desenhar();
+}
+
+function atualizarBarra() {
+  const n = selecionados.size;
+  const soma = filtradosAtuais.reduce((s, r) => s + (selecionados.has(r.id) ? r.Valor : 0), 0);
+  $("d-nsel").textContent = n ? `${n} selecionado${n > 1 ? "s" : ""}` : "Toque nos lançamentos para marcar";
+  $("d-somasel").innerHTML = n ? ` · <b class="${corValor(soma)}">${fmtValor(soma)}</b>` : "";
+  $("d-excluir-sel").disabled = $("d-alterar").disabled = !n;
+  const tudo = filtradosAtuais.length > 0 && n === filtradosAtuais.length;
+  $("d-todos").textContent = tudo ? "Nenhum" : `Todos (${filtradosAtuais.length})`;
+}
+
+function alternarTodos() {
+  const tudo = selecionados.size === filtradosAtuais.length;
+  selecionados.clear();
+  if (!tudo) for (const r of filtradosAtuais) selecionados.add(r.id);
+  desenhar();
+}
+
+function excluirSelecionados() {
+  const ids = [...selecionados];
+  const n = ids.length;
+  if (!n) return;
+  if (!confirm(n > 1 ? `Excluir ${n} lançamentos selecionados?` : "Excluir o lançamento selecionado?")) return;
+  const antes = db.excluirVarios(ids);
+  sairSelecao();
+  toast(n > 1 ? `${n} lançamentos excluídos.` : "Lançamento excluído.",
+    { texto: "Desfazer", fn: () => db.reinserirVarios(antes) }, 10000);
+}
+
+// ── alterar vários (o "Aplicar a Selecionados" do desktop) ────────────
+const NOMES_CAMPOS = {
+  Categoria: "Categoria", Sub_Categoria: "Sub-Categoria", Transacao: "Transação",
+  Descricao: "Descrição", Data: "Data", Valor: "Valor",
+};
+let loteRegs = [];
+const caixa = (campo) => $("l-form").querySelector(`.l-campo[data-campo="${campo}"] input[type="checkbox"]`);
+
+function comum(campo) {
+  const v = new Set(loteRegs.map((r) => r[campo] ?? ""));
+  return v.size === 1 ? [...v][0] : null;
+}
+
+function marcar(campo, sim) {
+  const c = caixa(campo);
+  c.checked = sim;
+  c.closest(".l-campo").classList.toggle("marcado", sim);
+}
+
+function montarLote() {
+  const f = $("l-form");
+  for (const div of f.querySelectorAll(".l-campo")) {
+    const campo = div.dataset.campo;
+    const c = div.querySelector('input[type="checkbox"]');
+    c.addEventListener("change", () => {
+      div.classList.toggle("marcado", c.checked);
+      if (campo === "Categoria") loteSub();
+    });
+    // mexeu no campo → ele passa a ser alterado (como o desktop faz)
+    for (const el of div.querySelectorAll("select, input:not([type=checkbox])")) {
+      const ev = el.tagName === "SELECT" ? "change" : "input";
+      el.addEventListener(ev, () => {
+        if (!c.disabled && !c.checked) marcar(campo, true);
+        if (campo === "Categoria") loteSub();
+      });
+    }
+  }
+  f.addEventListener("submit", (ev) => {
+    if (ev.submitter && ev.submitter.value !== "aplicar") return;
+    ev.preventDefault();
+    aplicarLote();
+  });
+}
+
+const VARIOS = "__varios__";
+/** Opções de um campo do lote; `atual === null` = os selecionados têm valores diferentes. */
+function opcoesLote(lista, atual, vazio) {
+  const ops = [["", vazio], ...lista.map((n) => [n, n])];
+  if (atual === null) ops.unshift([VARIOS, "(vários)"]);
+  else if (atual && !lista.includes(atual)) ops.push([atual, atual]);
+  return ops;
+}
+
+/** Sub-Categoria segue a Categoria: nova categoria → escolhe a sub dela. */
+function loteSub() {
+  const mudaCat = caixa("Categoria").checked;
+  const catComum = comum("Categoria");
+  const bloqueado = !mudaCat && catComum === null;
+  const cat = mudaCat ? $("l-cat").value : catComum;
+  const atual = mudaCat ? $("l-sub").value : (bloqueado ? null : comum("Sub_Categoria"));
+  preencherSelect($("l-sub"), opcoesLote(cat && cat !== VARIOS ? db.subcategorias(cat) : [], mudaCat ? "" : atual, "(sem sub-categoria)"),
+    atual === null ? VARIOS : atual);
+  $("l-sub-dica").hidden = !bloqueado;
+  $("l-sub").disabled = bloqueado;
+  const c = caixa("Sub_Categoria");
+  // mudando a categoria, a sub-categoria vai junto (para não ficar uma sub de outra categoria)
+  if (mudaCat) marcar("Sub_Categoria", true);
+  else if (bloqueado || c.disabled) marcar("Sub_Categoria", false);
+  c.disabled = mudaCat || bloqueado;
+}
+
+function abrirLote() {
+  const ids = selecionados;
+  loteRegs = db.registros().filter((r) => ids.has(r.id));
+  if (!loteRegs.length) return;
+  const n = loteRegs.length;
+  $("l-titulo").textContent = `Alterar ${n} lançamento${n > 1 ? "s" : ""}`;
+  for (const campo of Object.keys(NOMES_CAMPOS)) { caixa(campo).disabled = false; marcar(campo, false); }
+
+  const cat = comum("Categoria"), tran = comum("Transacao"), desc = comum("Descricao");
+  preencherSelect($("l-cat"), opcoesLote(db.categorias(), cat, "(sem categoria)"), cat ?? VARIOS);
+  preencherSelect($("l-tran"), opcoesLote(db.transacoes(), tran, "(sem transação)"), tran ?? VARIOS);
+  $("l-desc").value = desc ?? "";
+  $("l-desc").placeholder = desc === null ? "(vários)" : "";
+  // data: só vem preenchida se todos forem do mesmo dia
+  const dias = new Set(loteRegs.map((r) => String(r.Data).slice(0, 10)));
+  const p = dias.size === 1 ? parseData([...dias][0]) : null;
+  $("l-data").value = p ? paraCampos(p).data : "";
+  const val = comum("Valor");
+  $("l-tipo").value = val > 0 ? "entrada" : "saida";
+  $("l-valor").value = val ? Math.abs(val).toFixed(2).replace(".", ",") : "";
+  $("l-valor").placeholder = val === null ? "(vários)" : "0,00";
+  loteSub();
+  $("dlg-lote").showModal();
+}
+
+function aplicarLote() {
+  const campos = Object.keys(NOMES_CAMPOS).filter((c) => caixa(c).checked);
+  if (!campos.length) { alert("Marque pelo menos um campo para alterar."); return; }
+  const novo = {
+    Categoria: $("l-cat").value, Sub_Categoria: $("l-sub").value, Transacao: $("l-tran").value,
+    Descricao: $("l-desc").value.trim(),
+  };
+  const semEscolha = campos.find((c) => novo[c] === VARIOS);
+  if (semEscolha) { alert(`Escolha a ${NOMES_CAMPOS[semEscolha]} nova (ou desmarque o campo).`); return; }
+  let dia = null;
+  if (campos.includes("Data")) {
+    const [a, m, d] = ($("l-data").value || "").split("-").map(Number);
+    if (!a || !m || !d) { alert("Informe a data."); return; }
+    dia = { a, m, d };
+    if (!dataConfirmada({ ...dia, h: 0, mi: 0, s: 0 })) return;
+  }
+  if (campos.includes("Valor")) {
+    let v;
+    try { v = parseValor($("l-valor").value); } catch (_) { v = NaN; }
+    if (!Number.isFinite(v) || v === 0) { alert("Informe um valor (ex.: 25,90)."); return; }
+    novo.Valor = Math.abs(v) * ($("l-tipo").value === "saida" ? -1 : 1);
+  }
+  const n = loteRegs.length;
+  const lista = campos.map((c) => NOMES_CAMPOS[c]).join(", ");
+  if (!confirm(`Alterar ${lista} em ${n} lançamento${n > 1 ? "s" : ""} selecionado${n > 1 ? "s" : ""}?`)) return;
+  const antes = db.atualizarVarios(loteRegs.map((r) => r.id), (reg) => {
+    for (const c of campos) {
+      if (c === "Data") {
+        // muda o dia e mantém a hora de cada lançamento
+        const p = parseData(reg.Data) || { h: 0, mi: 0, s: 0 };
+        reg.Data = montarData({ ...dia, h: p.h, mi: p.mi, s: p.s });
+      } else reg[c] = novo[c];
+    }
+    return reg;
+  });
+  $("dlg-lote").close();
+  sairSelecao();
+  toast(`${n} lançamento${n > 1 ? "s" : ""} alterado${n > 1 ? "s" : ""}.`,
+    { texto: "Desfazer", fn: () => db.restaurarVarios(antes) }, 10000);
+}
+
+// ── exportar a lista filtrada ───────────────────────────────────────
+function abrirExportar() {
+  const n = filtrados().length;
+  const filtro = $("d-ano").value || $("d-mes").value || $("d-busca").value.trim();
+  $("e-texto").textContent = `${n} lançamento${n > 1 ? "s" : ""}` +
+    (filtro ? " da lista atual (com os filtros e a pesquisa aplicados)" : " (todos)") +
+    ", na mesma ordem da tela.";
+  $("dlg-exp").showModal();
 }

@@ -13,7 +13,7 @@ export function iniciarArquivo() {
   $("a-importar").onchange = (ev) => importarPlanilha(ev.target);
   $("a-compartilhar").onclick = compartilharDb;
   $("a-baixar").onclick = baixarDb;
-  $("a-excel").onclick = exportarExcel;
+  $("a-excel").onclick = () => exportarExcel();
   $("a-apagar").onclick = apagarTudo;
   $("a-instalar").onclick = async () => {
     if (!eventoInstalar) return;
@@ -50,9 +50,9 @@ async function desenharResumo() {
     : "Nenhum lançamento neste aparelho ainda.";
 }
 
-function nomeArquivo(ext) {
+function nomeArquivo(ext, prefixo = "dados") {
   const n = new Date(), z = (x) => String(x).padStart(2, "0");
-  return `dados_${n.getFullYear()}${z(n.getMonth() + 1)}${z(n.getDate())}_${z(n.getHours())}${z(n.getMinutes())}.${ext}`;
+  return `${prefixo}_${n.getFullYear()}${z(n.getMonth() + 1)}${z(n.getDate())}_${z(n.getHours())}${z(n.getMinutes())}.${ext}`;
 }
 
 function baixar(blob, nome) {
@@ -185,9 +185,9 @@ async function importarPlanilha(input) {
   }
 }
 
-async function exportarExcel() {
-  const regs = db.registros();
-  if (!regs.length) { toast("Não há lançamentos para exportar."); return; }
+/** Exporta lançamentos para Excel (todos, ou só a lista filtrada da aba Dados). */
+export async function exportarExcel(regs = db.registros(), prefixo = "dados") {
+  if (!regs.length) { toast("Não há lançamentos para exportar."); return false; }
   let XLSX;
   try { XLSX = await carregarXlsx(); } catch (e) { alert(e.message); return; }
   const cab = ["id", "Data", "Mês", "Ano", "Categoria", "Sub_Categoria", "Transação", "Descrição", "Valor"];
@@ -206,7 +206,30 @@ async function exportarExcel() {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Dados");
   const bytes = XLSX.write(wb, { bookType: "xlsx", type: "array" });
-  baixar(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), nomeArquivo("xlsx"));
+  baixar(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), nomeArquivo("xlsx", prefixo));
+  return true;
+}
+
+/** CSV como o do desktop: separador ";", UTF-8 com BOM, data dd/mm/aaaa hh:mm:ss. */
+export function exportarCsv(regs, prefixo = "dados") {
+  if (!regs.length) { toast("Não há lançamentos para exportar."); return false; }
+  const campo = (v) => {
+    const t = v == null ? "" : String(v);
+    return /[;"\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  const z = (x) => String(x).padStart(2, "0");
+  const data = (txt) => {
+    const p = parseData(txt);
+    return p ? `${z(p.d)}/${z(p.m)}/${p.a} ${z(p.h)}:${z(p.mi)}:${z(p.s)}` : txt || "";
+  };
+  // valor com vírgula decimal, para o Excel em português já abrir como número
+  const valor = (v) => (Number.isFinite(v) ? String(v).replace(".", ",") : "");
+  const linhas = [["id", "Data", "Mês", "Ano", "Categoria", "Sub-Categoria", "Transação", "Descrição", "Valor"],
+    ...regs.map((r) => [r.id, data(r.Data), r.Mes ?? "", r.Ano ?? "", r.Categoria, r.Sub_Categoria,
+      r.Transacao, r.Descricao, valor(r.Valor)])];
+  const texto = "\ufeff" + linhas.map((l) => l.map(campo).join(";")).join("\r\n") + "\r\n";
+  baixar(new Blob([texto], { type: "text/csv;charset=utf-8" }), nomeArquivo("csv", prefixo));
+  return true;
 }
 
 async function apagarTudo() {

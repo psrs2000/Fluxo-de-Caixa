@@ -34,9 +34,24 @@
         <input id="d-busca" type="search" placeholder="Pesquisar…" aria-label="Pesquisar" enterkeyhint="search">
       </div>
       <p id="d-resumo" class="resumo"></p>
+      <div id="d-acoes" class="d-acoes">
+        <button id="d-sel" type="button" class="b-leve">☑️ Selecionar</button>
+        <button id="d-exportar" type="button" class="b-leve">📤 Exportar lista</button>
+      </div>
+      <p id="d-dica" class="dica-lista">Toque num lançamento para editar, duplicar ou excluir.
+        Para excluir ou alterar vários de uma vez, use <b>Selecionar</b>.</p>
       <ul id="d-lista" class="lista"></ul>
       <button id="d-mais" type="button" class="mais" hidden></button>
       <button id="d-novo" type="button" class="fab" aria-label="Novo lançamento">+</button>
+      <div id="d-barra-sel" class="barra-sel" hidden>
+        <div class="bs-info"><b id="d-nsel">Nenhum selecionado</b><span id="d-somasel"></span></div>
+        <div class="bs-botoes">
+          <button id="d-todos" type="button">Todos</button>
+          <button id="d-alterar" type="button">✏️ Alterar</button>
+          <button id="d-excluir-sel" type="button" class="perigo">🗑️ Excluir</button>
+          <button id="d-fim-sel" type="button" aria-label="Sair da seleção">✕</button>
+        </div>
+      </div>
     </section>
 
     <!-- ── TABELA DINÂMICA ─────────────────────────────────────────── -->
@@ -301,6 +316,65 @@
         <button type="button" data-fechar>Cancelar</button>
         <button value="salvar" class="primario">Salvar</button>
       </footer>
+    </form>
+  </dialog>
+
+  <!-- ── alterar vários (o "Aplicar a Selecionados" do desktop) ────── -->
+  <dialog id="dlg-lote">
+    <form id="l-form" method="dialog" class="folha">
+      <header>
+        <h2 id="l-titulo">Alterar lançamentos</h2>
+        <button type="button" class="fechar" data-fechar aria-label="Fechar">✕</button>
+      </header>
+      <p class="dica">Marque só o que quer mudar; o resto de cada lançamento fica como está.</p>
+      <div class="l-campo" data-campo="Categoria">
+        <label class="chk"><input type="checkbox"> Categoria</label>
+        <select id="l-cat" aria-label="Categoria"></select>
+      </div>
+      <div class="l-campo" data-campo="Sub_Categoria">
+        <label class="chk"><input type="checkbox"> Sub-Categoria</label>
+        <select id="l-sub" aria-label="Sub-Categoria"></select>
+        <p id="l-sub-dica" class="dica" hidden>Os selecionados são de categorias diferentes: para mudar a Sub-Categoria, marque também a Categoria.</p>
+      </div>
+      <div class="l-campo" data-campo="Transacao">
+        <label class="chk"><input type="checkbox"> Transação</label>
+        <select id="l-tran" aria-label="Transação"></select>
+      </div>
+      <div class="l-campo" data-campo="Descricao">
+        <label class="chk"><input type="checkbox"> Descrição</label>
+        <input id="l-desc" autocomplete="off" maxlength="200" aria-label="Descrição">
+      </div>
+      <div class="l-campo" data-campo="Data">
+        <label class="chk"><input type="checkbox"> Data <small>(a hora de cada um é mantida)</small></label>
+        <input id="l-data" type="date" aria-label="Data">
+      </div>
+      <div class="l-campo" data-campo="Valor">
+        <label class="chk"><input type="checkbox"> Valor</label>
+        <div class="dupla">
+          <select id="l-tipo" aria-label="Tipo"><option value="saida">− Saída</option><option value="entrada">+ Entrada</option></select>
+          <input id="l-valor" inputmode="decimal" autocomplete="off" placeholder="0,00" aria-label="Valor">
+        </div>
+      </div>
+      <footer>
+        <span class="espaco"></span>
+        <button type="button" data-fechar>Cancelar</button>
+        <button value="aplicar" class="primario">Aplicar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- ── exportar a lista filtrada ───────────────────────────────────── -->
+  <dialog id="dlg-exp">
+    <form method="dialog" class="folha">
+      <header>
+        <h2>Exportar lista</h2>
+        <button type="button" class="fechar" data-fechar aria-label="Fechar">✕</button>
+      </header>
+      <p id="e-texto" class="dica"></p>
+      <div class="linha-botoes">
+        <button type="button" id="e-excel">📊 Excel</button>
+        <button type="button" id="e-csv">📄 CSV</button>
+      </div>
     </form>
   </dialog>
 

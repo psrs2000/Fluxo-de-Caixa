@@ -4,7 +4,7 @@ import * as db from "./db.js";
 import { lerConfig, gravarConfig, ultimaCopia } from "./ui.js";
 import { fazerCopia } from "./arquivo.js";
 
-export const VERSAO_APP = "0.2";
+export const VERSAO_APP = "0.2.1";
 const PADRAO = { avisoPassado: 400, avisoFuturo: 0, lembreteDias: 7 };
 const DIA = 86400000;
 const $ = (id) => document.getElementById(id);

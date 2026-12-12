@@ -205,6 +205,88 @@ export function excluir(id) {
   mudou();
 }
 
+function emTransacao(fn) {
+  db.run("BEGIN");
+  try {
+    fn();
+    db.run("COMMIT");
+  } catch (e) {
+    db.run("ROLLBACK");
+    throw e;
+  }
+}
+
+const copia = (r) => ({
+  id: r.id, Data: r.Data, Mes: r.Mes, Ano: r.Ano, Categoria: r.Categoria, Sub_Categoria: r.Sub_Categoria,
+  Transacao: r.Transacao, Descricao: r.Descricao, Valor: r.Valor,
+});
+// valores exatamente como estavam (para o "Desfazer" não mudar nem a grafia)
+const crus = (x) => [x.Data, x.Mes, x.Ano, x.Categoria, x.Sub_Categoria, x.Transacao, x.Descricao, x.Valor];
+
+/** Exclui vários lançamentos; devolve cópias deles (para o "Desfazer"). */
+export function excluirVarios(ids) {
+  const alvo = new Set(ids);
+  const antes = registros().filter((r) => alvo.has(r.id)).map(copia);
+  emTransacao(() => { for (const id of alvo) db.run("DELETE FROM registros WHERE id=?", [id]); });
+  mudou();
+  return antes;
+}
+
+/** Recoloca lançamentos excluídos, idênticos e com os mesmos ids. */
+export function reinserirVarios(regs) {
+  emTransacao(() => {
+    for (const x of regs) {
+      db.run("INSERT OR REPLACE INTO registros (Data,Mes,Ano,Categoria,Sub_Categoria,Transacao,Descricao,Valor,id) " +
+        "VALUES (?,?,?,?,?,?,?,?,?)", [...crus(x), x.id]);
+    }
+  });
+  mudou();
+}
+
+/** Desfaz uma edição: cada lançamento volta a ser exatamente o que era. */
+export function restaurarVarios(regs) {
+  emTransacao(() => {
+    for (const x of regs) {
+      db.run("UPDATE registros SET Data=?,Mes=?,Ano=?,Categoria=?,Sub_Categoria=?,Transacao=?," +
+        "Descricao=?,Valor=? WHERE id=?", [...crus(x), x.id]);
+    }
+  });
+  mudou();
+}
+
+/**
+ * Edição em lote (o "Aplicar a Selecionados" do desktop): `mudar(reg)` devolve
+ * o lançamento com os campos novos; os campos não alterados ficam intactos.
+ * Devolve cópias de como estavam antes.
+ */
+export function atualizarVarios(ids, mudar) {
+  const alvo = new Set(ids);
+  const antes = registros().filter((r) => alvo.has(r.id)).map(copia);
+  const r = new Resolvedor();
+  const igual = (a, b) => (a || "") === (b || "");
+  emTransacao(() => {
+    for (const velho of antes) {
+      const novo = mudar({ ...velho });
+      const mudouCat = !igual(novo.Categoria, velho.Categoria);
+      const mudouSub = mudouCat || !igual(novo.Sub_Categoria, velho.Sub_Categoria);
+      let cat = novo.Categoria || "", sub = novo.Sub_Categoria || "", tran = novo.Transacao || "";
+      if (mudouSub) {
+        const [canon, cid] = r.categoria(cat);
+        if (mudouCat) cat = canon;
+        sub = r.subcategoria(sub, cid);
+      }
+      if (!igual(novo.Transacao, velho.Transacao)) tran = r.transacao(tran);
+      let { Mes: mes, Ano: ano } = velho;
+      if (novo.Data !== velho.Data) { const p = parseData(novo.Data); mes = p ? p.m : null; ano = p ? p.a : null; }
+      db.run("UPDATE registros SET Data=?,Mes=?,Ano=?,Categoria=?,Sub_Categoria=?,Transacao=?," +
+        "Descricao=?,Valor=? WHERE id=?",
+        [novo.Data, mes, ano, cat, sub, tran, novo.Descricao || "", Number(novo.Valor) || 0, velho.id]);
+    }
+  });
+  mudou();
+  return antes;
+}
+
 /** Cadastra um item novo (Categoria/Sub-Categoria/Transação) e devolve a grafia final. */
 export function cadastrar(tipo, nome, categoria = "") {
   const r = new Resolvedor();
