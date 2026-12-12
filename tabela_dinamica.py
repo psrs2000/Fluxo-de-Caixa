@@ -2130,7 +2130,7 @@ class AbaPivot(QWidget):
         lay_str.addWidget(lbl("Linha 1 (grupo):"),    0, 0, Qt.AlignRight)
         self._row1 = combo(ALL_DIM, "Categoria")
         lay_str.addWidget(self._row1, 0, 1)
-        self._btn_excl1 = QPushButton("Excluir itens ▼")
+        self._btn_excl1 = QPushButton("Mostrar itens ▼")
         self._btn_excl1.setFixedWidth(130)
         self._btn_excl1.clicked.connect(lambda: self._abrir_menu_exclusao(1))
         lay_str.addWidget(self._btn_excl1, 0, 2)
@@ -2138,7 +2138,7 @@ class AbaPivot(QWidget):
         lay_str.addWidget(lbl("Linha 2 (subgrupo):"), 0, 3, Qt.AlignRight)
         self._row2 = combo(["(nenhuma)"] + ALL_DIM, "Descricao")
         lay_str.addWidget(self._row2, 0, 4)
-        self._btn_excl2 = QPushButton("Excluir itens ▼")
+        self._btn_excl2 = QPushButton("Mostrar itens ▼")
         self._btn_excl2.setFixedWidth(130)
         self._btn_excl2.clicked.connect(lambda: self._abrir_menu_exclusao(2))
         lay_str.addWidget(self._btn_excl2, 0, 5)
@@ -2478,8 +2478,8 @@ class AbaPivot(QWidget):
             restrito = True
         visiveis = sorted({str(v) for v in base[campo].dropna().unique()},
                           key=self._ordem_item)
-        # itens já excluídos que não aparecem com a seleção atual: continuam
-        # listados (marcados) para que possam ser desmarcados
+        # itens escondidos que não aparecem com a seleção atual: continuam
+        # listados (desmarcados) para que possam voltar a ser mostrados
         na_base = {str(v) for v in df[campo].dropna().unique()}
         ocultos = sorted((excluidos & na_base) - set(visiveis),
                          key=self._ordem_item)
@@ -2493,11 +2493,15 @@ class AbaPivot(QWidget):
         lay.setContentsMargins(8, 8, 8, 8)
         lay.setSpacing(6)
 
-        lay.addWidget(QLabel(f"<b>Excluir itens — {campo}</b>"))
-        dica = "Marque o que <b>não</b> deve aparecer na tabela."
+        # Lógica da tela: MARCADO = aparece na tabela. Internamente
+        # continuamos guardando os itens ESCONDIDOS (excluidos1/2): assim as
+        # configurações salvas seguem valendo e itens novos (ex.: uma
+        # categoria criada depois) já aparecem, sem precisar marcá-los.
+        lay.addWidget(QLabel(f"<b>Mostrar itens — {campo}</b>"))
+        dica = "Marque o que <b>deve aparecer</b> na tabela."
         if restrito:
-            dica += ("<br>Mostrando só os itens dos grupos que estão "
-                     "na tabela (Linha 1).")
+            dica += ("<br>Listando só os itens dos grupos marcados "
+                     "na Linha 1.")
         lbl_dica = QLabel(dica)
         lbl_dica.setStyleSheet("color:#555; font-size:11px;")
         lay.addWidget(lbl_dica)
@@ -2525,16 +2529,16 @@ class AbaPivot(QWidget):
 
         def on_toggle(s, marcado):
             if marcado:
-                excluidos.add(s)
+                excluidos.discard(s)     # marcado → mostra
             else:
-                excluidos.discard(s)
+                excluidos.add(s)         # desmarcado → esconde
             if not estado["lote"]:
                 self._gerar()
 
         def novo_check(s):
             chk = QCheckBox(s if s.strip() else "(em branco)")
             chk.setStyleSheet("QCheckBox { padding:3px 6px; }")
-            chk.setChecked(s in excluidos)
+            chk.setChecked(s not in excluidos)
             chk.toggled.connect(lambda m, s=s: on_toggle(s, m))
             lay_int.addWidget(chk)
             checks.append(chk)
@@ -2545,7 +2549,7 @@ class AbaPivot(QWidget):
         chk_ocultos = []
         lbl_ocultos = None
         if ocultos:
-            lbl_ocultos = QLabel("Já excluídos, fora da seleção atual:")
+            lbl_ocultos = QLabel("Escondidos, fora da seleção atual:")
             lbl_ocultos.setStyleSheet(
                 "color:#777; font-size:11px; margin-top:6px;"
                 "border-top:1px solid #ccc; padding-top:4px;")
@@ -2622,7 +2626,7 @@ class AbaPivot(QWidget):
     def _aplicar_filtros_relatorio(self, df):
         """Aplica os Filtros de Relatório (Ano, Mês, Categoria, Transação,
         Sub-Categoria, período e positivos/negativos). Usado ao gerar a
-        tabela e ao montar as listas de "Excluir itens"."""
+        tabela e ao montar as listas de "Mostrar itens"."""
         if self._f_ano.currentText()  != "(todos)":
             df = df[df["Ano"] == int(self._f_ano.currentText())]
         mes_sel = self._f_mes.currentText()
