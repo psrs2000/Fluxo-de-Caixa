@@ -1,10 +1,12 @@
-// Aba Configurações: avisos de data (aba Dados) e lembrete de cópia de segurança.
+// Aba Configurações: avisos de data (aba Dados), senha, backup automático
+// (js/backup.js) e lembrete de cópia de segurança.
 
 import * as db from "./db.js";
 import { lerConfig, gravarConfig, ultimaCopia } from "./ui.js";
 import { fazerCopia } from "./arquivo.js";
+import { temSenha, definirSenha, removerSenha } from "./senha.js";
 
-export const VERSAO_APP = "0.2.1";
+export const VERSAO_APP = "0.3";
 const PADRAO = { avisoPassado: 400, avisoFuturo: 0, lembreteDias: 7 };
 const DIA = 86400000;
 const $ = (id) => document.getElementById(id);
@@ -32,6 +34,7 @@ export function iniciarConfig() {
     });
   }
   $("s-copiar").onclick = fazerCopia;
+  ligarSenha();
   $("s-versao").textContent = `Fluxo de Caixa — versão web ${VERSAO_APP} (protótipo).`;
   document.addEventListener("copia-feita", verificarLembrete);
   db.aoMudar(verificarLembrete);
@@ -67,5 +70,33 @@ function verificarLembrete() {
   el.querySelector('[data-acao="depois"]').onclick = () => {
     try { localStorage.setItem("fluxo.lembreteAdiado", String(Date.now())); } catch (_) { /* ignora */ }
     el.hidden = true;
+  };
+}
+
+// ── senha de acesso (mesmas regras e mensagens do desktop) ──────────────
+function statusSenha() {
+  const ativa = temSenha();
+  $("s-senha-status").textContent = ativa ? "Senha de acesso está ATIVA." : "Nenhuma senha configurada (acesso livre).";
+  $("s-senha-status").className = ativa ? "senha-ativa" : "senha-livre";
+}
+
+function ligarSenha() {
+  statusSenha();
+  $("s-definir").onclick = async () => {
+    const s1 = $("s-senha1").value, s2 = $("s-senha2").value;
+    if (!s1) { alert("Digite a nova senha."); return; }
+    if (s1 !== s2) { alert("As senhas não coincidem."); return; }
+    if (s1.length < 4) { alert("A senha deve ter ao menos 4 caracteres."); return; }
+    await definirSenha(s1);
+    $("s-senha1").value = $("s-senha2").value = "";
+    statusSenha();
+    alert("Senha definida com sucesso. Será pedida na próxima abertura do app.");
+  };
+  $("s-remover").onclick = () => {
+    if (!temSenha()) { alert("Não há senha configurada."); return; }
+    if (!confirm("Remover a senha de acesso?")) return;
+    removerSenha();
+    statusSenha();
+    alert("Senha removida.");
   };
 }

@@ -8,6 +8,8 @@ import { iniciarMedias } from "./medias.js";
 import { iniciarCategorias } from "./categorias.js";
 import { iniciarArquivo } from "./arquivo.js";
 import { iniciarConfig } from "./config.js";
+import { iniciarSenha, pedirSenha } from "./senha.js";
+import { iniciarBackup } from "./backup.js";
 import { toast, lerConfig, gravarConfig } from "./ui.js";
 
 const ABAS = ["dados", "pivot", "dash", "medias", "mais", "cat", "arquivo", "config"];
@@ -38,6 +40,7 @@ async function iniciar() {
     iniciarCategorias();
     iniciarArquivo();
     iniciarConfig();
+    iniciarBackup();
   } catch (e) {
     console.error(e);
     document.getElementById("carregando").innerHTML =
@@ -74,6 +77,8 @@ async function iniciar() {
   window.addEventListener("pagehide", gravarPendente);
 
   document.getElementById("carregando").hidden = true;
+  iniciarSenha();
+  await pedirSenha();              // só se houver senha definida
   document.querySelector("main").hidden = false;
   document.querySelector("nav.abas").hidden = false;
   mostrarAba(lerConfig("fluxo.app", { aba: "dados" }).aba);

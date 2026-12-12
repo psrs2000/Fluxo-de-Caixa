@@ -406,3 +406,26 @@ ul.cad .vazio { color: #90a4ae; padding: 8px 0; }
 @media (max-width: 480px) {
   #dlg-lanc footer [data-fechar] { display: none; }
 }
+
+/* ── senha ──────────────────────────────────────────────────────────── */
+.trava {
+  position: fixed; inset: 0; z-index: 50; background: var(--fundo);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+body.travado main, body.travado nav.abas, body.travado #toast { visibility: hidden; }
+.tr-caixa {
+  width: 100%; max-width: 340px; background: #fff; border-radius: 14px; padding: 22px 20px 16px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, .1); display: flex; flex-direction: column; gap: 8px; text-align: center;
+}
+.tr-icone { font-size: 36px; }
+.tr-caixa h2 { margin: 0 0 6px; font-size: 20px; color: var(--azul); }
+.tr-caixa label { font-size: 14px; color: #455a64; }
+.tr-caixa input { text-align: center; font-size: 18px; }
+.tr-erro { color: var(--neg); font-size: 14px; min-height: 1.2em; margin: 0; }
+.tr-esqueci { border: 0; background: none; color: var(--suave); font-size: 13px; padding: 10px; text-decoration: underline; }
+.senha-ativa { color: var(--pos) !important; font-weight: 700; }
+.senha-livre { color: #888 !important; }
+.bloco .campo { margin: 8px 0; }
+.bloco .linha-botoes { margin: 10px 0 4px; }
+#b-controles .chk { margin: 6px 0; font-weight: 600; }
+.bloco .campo, .bloco .linha-botoes { max-width: 440px; }

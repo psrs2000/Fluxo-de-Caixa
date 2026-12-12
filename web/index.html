@@ -28,6 +28,7 @@
     <!-- ── DADOS ───────────────────────────────────────────────────── -->
     <section id="aba-dados" class="aba">
       <div id="d-lembrete" class="lembrete" hidden></div>
+      <div id="d-backup" class="lembrete" hidden></div>
       <div class="filtros">
         <select id="d-ano" aria-label="Ano"></select>
         <select id="d-mes" aria-label="Mês"></select>
@@ -258,19 +259,48 @@
         <p><small>0 no futuro = qualquer data futura avisa.</small></p>
       </div>
       <div class="bloco">
-        <h2>Cópia de segurança</h2>
-        <p>Os dados ficam só neste aparelho. Se o celular for perdido ou o navegador for
+        <h2>Senha de acesso</h2>
+        <p id="s-senha-status"></p>
+        <p>Pedida ao abrir o app e quando ele volta depois de 5 minutos fora da tela.
+          Vale só para este aparelho (cada um tem a sua).</p>
+        <label class="campo">Nova senha
+          <input type="password" id="s-senha1" autocomplete="new-password"></label>
+        <label class="campo">Confirmar a nova senha
+          <input type="password" id="s-senha2" autocomplete="new-password"></label>
+        <div class="linha-botoes">
+          <button type="button" id="s-definir">Definir senha</button>
+          <button type="button" id="s-remover" class="perigo">Remover senha</button>
+        </div>
+        <p><small>Como no programa do computador, a senha impede que outra pessoa abra o app, mas
+          não embaralha os dados guardados. Se esquecer a senha, a tela de entrada permite apagar
+          os dados deste aparelho e começar de novo (aí é só abrir uma cópia na aba Arquivo).</small></p>
+      </div>
+      <div class="bloco">
+        <h2>Backup automático</h2>
+        <p>Grava sozinho uma cópia do banco (backup_auto_AAAAMMDD_HHMMSS.db) numa pasta do computador
+          sempre que os dados mudam e mantém só os 10 backups mais recentes, como o programa do
+          computador. Dica: escolha uma pasta do OneDrive, Google Drive ou Dropbox para a cópia ir
+          também para a nuvem.</p>
+        <div id="b-controles">
+          <label class="chk"><input type="checkbox" id="b-ligado"> Fazer backup automático</label>
+          <p id="b-pasta-txt"></p>
+          <button type="button" id="b-pasta" class="botao">📁 Escolher pasta…</button>
+          <button type="button" id="b-agora" class="botao">💾 Gravar backup agora</button>
+          <p id="b-status"></p>
+        </div>
+        <p id="b-nao" class="aviso" hidden>Este navegador não deixa o app gravar sozinho numa pasta: isso só
+          funciona no Chrome ou no Edge do computador (Windows, Mac ou Linux). Aqui, use a cópia manual e
+          o lembrete logo abaixo.</p>
+      </div>
+      <div class="bloco">
+        <h2>Cópia manual e lembrete</h2>
+        <p>Os dados ficam só neste aparelho. Se ele for perdido ou o navegador for
           limpo, só uma cópia salva em outro lugar (Drive, e-mail, computador) os recupera.</p>
         <label class="linha-num">Lembrar de fazer cópia a cada
           <input type="number" id="s-lembrete" min="0" step="1" inputmode="numeric"> dias</label>
-        <p><small>0 = não lembrar.</small></p>
+        <p><small>0 = não lembrar. Com o backup automático funcionando, o lembrete não aparece.</small></p>
         <p id="s-ultima"></p>
         <button type="button" id="s-copiar" class="botao">💾 Fazer cópia agora</button>
-      </div>
-      <div class="bloco">
-        <h2>Senha</h2>
-        <p>A versão web não pede senha: quem protege os dados é o bloqueio de tela do
-          celular (ou a senha do seu usuário no computador).</p>
       </div>
       <p class="sobre" id="s-versao"></p>
     </section>
@@ -286,6 +316,19 @@
     <button type="button" data-aba="arquivo" class="so-largo"><span aria-hidden="true">💾</span>Arquivo</button>
     <button type="button" data-aba="config" class="so-largo"><span aria-hidden="true">⚙️</span>Configurações</button>
   </nav>
+
+  <!-- ── tela de senha ───────────────────────────────────────────── -->
+  <div id="trava" class="trava" hidden>
+    <form id="tr-form" class="tr-caixa">
+      <div class="tr-icone" aria-hidden="true">🔒</div>
+      <h2>Fluxo de Caixa</h2>
+      <label for="tr-senha">Digite a senha para continuar:</label>
+      <input type="password" id="tr-senha" autocomplete="current-password" enterkeyhint="go">
+      <p id="tr-erro" class="tr-erro" role="alert"></p>
+      <button class="botao primario">Entrar</button>
+      <button type="button" id="tr-esqueci" class="tr-esqueci">Esqueci a senha</button>
+    </form>
+  </div>
 
   <!-- ── formulário de lançamento ────────────────────────────────── -->
   <dialog id="dlg-lanc">

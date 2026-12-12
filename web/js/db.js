@@ -33,6 +33,11 @@ const idbLer = () => idb("readonly", (s) => s.get(IDB_CHAVE));
 const idbGravar = (bytes) => idb("readwrite", (s) => s.put(bytes, IDB_CHAVE));
 const idbApagar = () => idb("readwrite", (s) => s.delete(IDB_CHAVE));
 
+/** Guarda/lê outros objetos no mesmo lugar (ex.: a pasta do backup automático). */
+export const guardarObjeto = (chave, valor) => idb("readwrite", (s) => s.put(valor, chave));
+export const lerObjeto = (chave) => idb("readonly", (s) => s.get(chave));
+export const apagarObjeto = (chave) => idb("readwrite", (s) => s.delete(chave));
+
 // ── início ────────────────────────────────────────────────────────────
 export async function iniciar() {
   // eslint-disable-next-line no-undef
