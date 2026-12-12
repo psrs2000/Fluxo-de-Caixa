@@ -1,0 +1,201 @@
+// Aba Arquivo: levar/trazer a base do computador, importar planilha,
+// exportar para Excel, instalar o app e apagar os dados do aparelho.
+
+import * as db from "./db.js";
+import { parseData, esc } from "./util.js";
+import { toast } from "./ui.js";
+
+const $ = (id) => document.getElementById(id);
+let eventoInstalar = null;
+
+export function iniciarArquivo() {
+  $("a-abrir-db").onchange = (ev) => abrirDb(ev.target);
+  $("a-importar").onchange = (ev) => importarPlanilha(ev.target);
+  $("a-compartilhar").onclick = compartilharDb;
+  $("a-baixar").onclick = () => baixar(new Blob([db.exportarBytes()], { type: "application/x-sqlite3" }), nomeArquivo("db"));
+  $("a-excel").onclick = exportarExcel;
+  $("a-apagar").onclick = apagarTudo;
+  $("a-instalar").onclick = async () => {
+    if (!eventoInstalar) return;
+    eventoInstalar.prompt();
+    await eventoInstalar.userChoice;
+    eventoInstalar = null;
+    $("a-instalar").hidden = true;
+  };
+  window.addEventListener("beforeinstallprompt", (ev) => {
+    ev.preventDefault();
+    eventoInstalar = ev;
+    $("a-instalar").hidden = false;
+  });
+  // o botão "Compartilhar" só aparece onde o aparelho permite enviar arquivos
+  const teste = new File([new Uint8Array(1)], "dados.db", { type: "application/octet-stream" });
+  $("a-compartilhar").hidden = !(navigator.canShare && navigator.canShare({ files: [teste] }));
+  db.aoMudar(desenharResumo);
+  desenharResumo();
+}
+
+async function desenharResumo() {
+  const r = db.resumo();
+  let persistente = "";
+  if (navigator.storage && navigator.storage.persisted) {
+    try {
+      persistente = (await navigator.storage.persisted())
+        ? "Protegidos contra limpeza automática do navegador."
+        : "O navegador pode apagá-los se faltar espaço: instale o app e faça cópias de vez em quando.";
+    } catch (_) { /* ignora */ }
+  }
+  $("a-resumo").innerHTML = r.total
+    ? `<b>${r.total}</b> lançamento${r.total > 1 ? "s" : ""} neste aparelho` +
+      (r.de ? `, de <b>${esc(r.de)}</b> a <b>${esc(r.ate)}</b>.` : ".") +
+      (persistente ? `<br><small>${persistente}</small>` : "")
+    : "Nenhum lançamento neste aparelho ainda.";
+}
+
+function nomeArquivo(ext) {
+  const n = new Date(), z = (x) => String(x).padStart(2, "0");
+  return `dados_${n.getFullYear()}${z(n.getMonth() + 1)}${z(n.getDate())}_${z(n.getHours())}${z(n.getMinutes())}.${ext}`;
+}
+
+function baixar(blob, nome) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = nome;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+async function compartilharDb() {
+  await db.salvarAgora();
+  const arq = new File([db.exportarBytes()], "dados.db", { type: "application/octet-stream" });
+  try {
+    await navigator.share({ files: [arq], title: "Fluxo de Caixa — dados.db" });
+  } catch (e) {
+    if (e.name !== "AbortError") toast("Não foi possível compartilhar. Use “Baixar cópia”.");
+  }
+}
+
+async function abrirDb(input) {
+  const arq = input.files[0];
+  input.value = "";
+  if (!arq) return;
+  const bytes = await arq.arrayBuffer();
+  // confere a "assinatura" do SQLite antes de perguntar qualquer coisa
+  const cab = new TextDecoder("latin1").decode(new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength)));
+  if (cab !== "SQLite format 3\0") {
+    alert("Este arquivo não é um banco do Fluxo de Caixa (dados.db).");
+    return;
+  }
+  const n = db.registros().length;
+  if (n && !confirm(`Isso SUBSTITUI os ${n} lançamentos deste aparelho pelos do arquivo “${arq.name}”. Continuar?\n\nDica: antes, use “Baixar cópia” se quiser guardar os atuais.`)) return;
+  try {
+    db.abrirArquivo(bytes);
+    toast(`Base aberta: ${db.registros().length} lançamentos.`);
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+// ── planilhas ─────────────────────────────────────────────────────────
+function carregarXlsx() {
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  return new Promise((ok, erro) => {
+    const s = document.createElement("script");
+    s.src = "vendor/xlsx.full.min.js";
+    s.onload = () => ok(window.XLSX);
+    s.onerror = () => erro(new Error("Não foi possível carregar o leitor de planilhas."));
+    document.head.appendChild(s);
+  });
+}
+
+/** Lê CSV mantendo tudo como texto (datas dd/mm não viram datas americanas). */
+function lerCsv(texto) {
+  texto = texto.replace(/^﻿/, "");
+  const primeira = texto.split(/\r?\n/, 1)[0];
+  const sep = [";", ",", "\t"].sort((a, b) => primeira.split(b).length - primeira.split(a).length)[0];
+  const linhas = [];
+  let campo = "", linha = [], aspas = false;
+  for (let i = 0; i < texto.length; i++) {
+    const c = texto[i];
+    if (aspas) {
+      if (c === '"' && texto[i + 1] === '"') { campo += '"'; i++; }
+      else if (c === '"') aspas = false;
+      else campo += c;
+    } else if (c === '"') aspas = true;
+    else if (c === sep) { linha.push(campo); campo = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && texto[i + 1] === "\n") i++;
+      linha.push(campo); campo = "";
+      if (linha.some((x) => x !== "")) linhas.push(linha);
+      linha = [];
+    } else campo += c;
+  }
+  linha.push(campo);
+  if (linha.some((x) => x !== "")) linhas.push(linha);
+  const [cab, ...resto] = linhas;
+  return (resto || []).map((l) => Object.fromEntries(cab.map((h, j) => [h, l[j] ?? ""])));
+}
+
+async function lerPlanilha(arq) {
+  const buf = await arq.arrayBuffer();
+  if (/\.(csv|txt)$/i.test(arq.name)) {
+    let texto;
+    try { texto = new TextDecoder("utf-8", { fatal: true }).decode(buf); }
+    catch (_) { texto = new TextDecoder("windows-1252").decode(buf); }
+    return lerCsv(texto);
+  }
+  const XLSX = await carregarXlsx();
+  const wb = XLSX.read(buf, { type: "array", cellDates: false });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  return XLSX.utils.sheet_to_json(ws, { raw: true, defval: "" });
+}
+
+async function importarPlanilha(input) {
+  const arq = input.files[0];
+  input.value = "";
+  if (!arq) return;
+  const modo = document.querySelector('input[name="a-modo"]:checked').value;
+  try {
+    const linhas = await lerPlanilha(arq);
+    if (!linhas.length) { alert("A planilha está vazia."); return; }
+    const aviso = modo === "substituir"
+      ? `ATENÇÃO: isso APAGA os ${db.registros().length} lançamentos deste aparelho e importa ${linhas.length} de “${arq.name}”. Continuar?`
+      : `Acrescentar ${linhas.length} lançamentos de “${arq.name}”?`;
+    if (!confirm(aviso)) return;
+    const n = db.importarLinhas(linhas, modo);
+    toast(`${n} lançamentos importados.`);
+  } catch (e) {
+    alert(`Erro ao importar: ${e.message}`);
+  }
+}
+
+async function exportarExcel() {
+  const regs = db.registros();
+  if (!regs.length) { toast("Não há lançamentos para exportar."); return; }
+  let XLSX;
+  try { XLSX = await carregarXlsx(); } catch (e) { alert(e.message); return; }
+  const cab = ["id", "Data", "Mês", "Ano", "Categoria", "Sub_Categoria", "Transação", "Descrição", "Valor"];
+  const ws = XLSX.utils.aoa_to_sheet([cab, ...regs.map((r) => [
+    r.id, r.Data, r.Mes, r.Ano, r.Categoria, r.Sub_Categoria, r.Transacao, r.Descricao, r.Valor])]);
+  // Data como data de verdade do Excel (igual à exportação do desktop)
+  regs.forEach((r, i) => {
+    const p = parseData(r.Data);
+    if (!p) return;
+    const celula = ws[XLSX.utils.encode_cell({ r: i + 1, c: 1 })];
+    celula.t = "n";
+    celula.v = Date.UTC(p.a, p.m - 1, p.d, p.h, p.mi, p.s) / 86400000 + 25569;
+    celula.z = "dd/mm/yyyy hh:mm";
+  });
+  ws["!cols"] = [6, 17, 5, 6, 20, 24, 14, 30, 12].map((w) => ({ wch: w }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Dados");
+  const bytes = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+  baixar(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), nomeArquivo("xlsx"));
+}
+
+async function apagarTudo() {
+  const n = db.registros().length;
+  if (!confirm(`Apagar TODOS os ${n} lançamentos deste aparelho? Isso não pode ser desfeito.`)) return;
+  if (!confirm("Tem certeza mesmo? Se não tiver uma cópia (dados.db), os dados serão perdidos.")) return;
+  await db.apagarTudo();
+  toast("Dados deste aparelho apagados.");
+}
