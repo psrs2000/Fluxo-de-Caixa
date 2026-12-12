@@ -333,13 +333,36 @@ Cada uma das três tabelas tem dois controles no topo:
 
 Você pode configurar livremente cada uma das três tabelas para mostrar o que for mais útil para você — por exemplo: a 1ª mostrando o ranking de Categorias de despesa, a 2ª o ranking de Sub-Categorias, e a 3ª a evolução mensal (Entradas/Saídas/Saldo).
 
-### 7.4 "Maior gasto único"
+### 7.4 Mostrar itens: escondendo itens da Dashboard
+
+Ao lado do título de cada uma das três tabelas há um botão **"Mostrar itens ▼"**, igual ao da Tabela Dinâmica (seção 6.4): **marcado = aparece; desmarcado = fica escondido**. A janela tem os mesmos botões **Marcar todos / Desmarcar todos** no topo e o campo **Pesquisar…**.
+
+Na Dashboard, o que você desmarca **some da aba inteira**, e não só daquela tabela. Exemplo: desmarcando **Investimentos** no painel *Categoria*:
+
+- os cartões **Total Saídas**, **Saldo** e **Registros** passam a ser calculados sem os investimentos;
+- os **percentuais** das tabelas são recalculados;
+- o painel *Sub-Categoria* deixa de mostrar as subcategorias de Investimentos, e o painel *Mês* mostra cada mês sem esses valores;
+- o **Maior gasto único** passa a ser o maior gasto entre o que sobrou.
+
+![Dashboard com a categoria Investimentos oculta](manual_assets/12_dashboard_mostrar_itens.png)
+
+É o jeito de ver o **gasto real do dia a dia**, sem aplicações, transferências entre contas e outros lançamentos que distorcem os totais.
+
+Detalhes:
+
+- Cada painel lista só o que **sobra com as escolhas dos outros painéis** (com só Alimentação marcada no painel Categoria, o painel Sub-Categoria lista só as subcategorias de Alimentação).
+- Para você não esquecer que há algo escondido, o botão fica **laranja** e mostra quantos itens estão ocultos, por exemplo *"Mostrar itens (1 oculto)"*. Além disso, aparece no topo da aba o aviso **"⚠ Há itens ocultos — os totais não os incluem"**; parando o mouse sobre ele, você vê a lista do que está oculto.
+- Só valem as escolhas das dimensões que estão **na tela**. Se você trocar o painel de *Categoria* para *Transação*, os itens de Categoria que estavam ocultos voltam a contar; voltando para *Categoria*, eles são escondidos de novo.
+- Para mostrar tudo de novo, abra a janela e clique em **Marcar todos**.
+- As escolhas da Dashboard são **independentes** das da Tabela Dinâmica.
+
+### 7.5 "Maior gasto único"
 
 No rodapé da aba, uma linha sempre mostra qual foi o **maior gasto único** (a despesa de maior valor) dentro do período filtrado, com data, categoria, descrição e valor — ótimo para identificar rapidamente aquele gasto fora da curva.
 
-### 7.5 Configuração salva automaticamente
+### 7.6 Configuração salva automaticamente
 
-Assim como na Tabela Dinâmica, a configuração de cada tabela do Dashboard (qual dimensão e qual tipo escolhido), o filtro de Ano/Mês e se o filtro por período está ligado — tudo é lembrado entre sessões. Apenas as datas exatas do período voltam sempre para a data de hoje, para evitar que você abra o programa meses depois e veja um período "esquecido" e desatualizado.
+Assim como na Tabela Dinâmica, a configuração de cada tabela do Dashboard (qual dimensão e qual tipo escolhido), os itens ocultos pelo "Mostrar itens", o filtro de Ano/Mês e se o filtro por período está ligado — tudo é lembrado entre sessões. Apenas as datas exatas do período voltam sempre para a data de hoje, para evitar que você abra o programa meses depois e veja um período "esquecido" e desatualizado.
 
 ---
 

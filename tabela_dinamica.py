@@ -2104,6 +2104,160 @@ class AbaCategorias(QWidget):
 #  ABA TABELA DINÂMICA
 # ═══════════════════════════════════════════════════════════
 
+def abrir_janela_mostrar(parent, btn, nome, visiveis, ocultos, escondidos,
+                         ao_mudar, dica_extra="", rotulo=None):
+    """Janela "Mostrar itens" (Tabela Dinâmica e Dashboard).
+
+    Lógica da tela: MARCADO = aparece. Internamente o chamador guarda os
+    itens ESCONDIDOS (conjunto `escondidos`, alterado aqui): assim as
+    configurações salvas seguem valendo e itens novos (ex.: uma categoria
+    criada depois) já aparecem, sem precisar marcá-los.
+
+    visiveis  — itens que podem aparecer com a seleção atual
+    ocultos   — itens escondidos fora da seleção atual (listados no fim,
+                desmarcados, para poderem voltar a ser mostrados)
+    ao_mudar  — chamado após cada mudança (uma vez só em Marcar/Desmarcar
+                todos)
+    rotulo    — texto exibido para cada item (padrão: o próprio valor)
+    """
+    if rotulo is None:
+        rotulo = lambda s: s if s.strip() else "(em branco)"
+    excluidos = escondidos
+    pop = QFrame(parent, Qt.Popup)
+    pop.setAttribute(Qt.WA_DeleteOnClose)
+    pop.setFrameShape(QFrame.StyledPanel)
+    pop.setStyleSheet("QFrame#excl { background: palette(window); }")
+    pop.setObjectName("excl")
+    lay = QVBoxLayout(pop)
+    lay.setContentsMargins(8, 8, 8, 8)
+    lay.setSpacing(6)
+
+    lay.addWidget(QLabel(f"<b>Mostrar itens — {nome}</b>"))
+    dica = "Marque o que <b>deve aparecer</b>."
+    if dica_extra:
+        dica += "<br>" + dica_extra
+    lbl_dica = QLabel(dica)
+    lbl_dica.setStyleSheet("color:#555; font-size:11px;")
+    lay.addWidget(lbl_dica)
+
+    # botões no topo: sempre visíveis, por maior que seja a lista
+    linha_btn = QHBoxLayout()
+    b_marcar = QPushButton("Marcar todos")
+    b_desmarcar = QPushButton("Desmarcar todos")
+    linha_btn.addWidget(b_marcar)
+    linha_btn.addWidget(b_desmarcar)
+    lay.addLayout(linha_btn)
+
+    busca = QLineEdit()
+    busca.setPlaceholderText("Pesquisar…")
+    busca.setClearButtonEnabled(True)
+    lay.addWidget(busca)
+
+    interno = QWidget()
+    lay_int = QVBoxLayout(interno)
+    lay_int.setContentsMargins(2, 2, 2, 2)
+    lay_int.setSpacing(0)
+
+    estado = {"lote": False}
+    checks = []
+
+    def on_toggle(s, marcado):
+        if marcado:
+            excluidos.discard(s)     # marcado → mostra
+        else:
+            excluidos.add(s)         # desmarcado → esconde
+        if not estado["lote"]:
+            ao_mudar()
+
+    def novo_check(s):
+        chk = QCheckBox(rotulo(s))
+        chk.setStyleSheet("QCheckBox { padding:3px 6px; }")
+        chk.setChecked(s not in excluidos)
+        chk.toggled.connect(lambda m, s=s: on_toggle(s, m))
+        lay_int.addWidget(chk)
+        checks.append(chk)
+        return chk
+
+    for s in visiveis:
+        novo_check(s)
+    chk_ocultos = []
+    lbl_ocultos = None
+    if ocultos:
+        lbl_ocultos = QLabel("Escondidos, fora da seleção atual:")
+        lbl_ocultos.setStyleSheet(
+            "color:#777; font-size:11px; margin-top:6px;"
+            "border-top:1px solid #ccc; padding-top:4px;")
+        lay_int.addWidget(lbl_ocultos)
+        chk_ocultos = [novo_check(s) for s in ocultos]
+    if not checks:
+        vazio = QLabel("Nenhum item com os filtros atuais.")
+        vazio.setStyleSheet("color:#777; padding:6px;")
+        lay_int.addWidget(vazio)
+        b_marcar.setEnabled(False)
+        b_desmarcar.setEnabled(False)
+        busca.setEnabled(False)
+    lay_int.addStretch()
+
+    scroll = QScrollArea()
+    scroll.setWidget(interno)
+    scroll.setWidgetResizable(True)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    lay.addWidget(scroll)
+
+    def marcar(valor):
+        # com pesquisa ativa, vale só para os itens encontrados
+        estado["lote"] = True
+        try:
+            for chk in checks:
+                if not chk.isHidden():
+                    chk.setChecked(valor)
+        finally:
+            estado["lote"] = False
+        ao_mudar()
+    b_marcar.clicked.connect(lambda: marcar(True))
+    b_desmarcar.clicked.connect(lambda: marcar(False))
+
+    def filtrar(txt):
+        t = txt.strip().lower()
+        for chk in checks:
+            chk.setHidden(bool(t) and t not in chk.text().lower())
+        if lbl_ocultos is not None:
+            lbl_ocultos.setHidden(all(c.isHidden() for c in chk_ocultos))
+        b_marcar.setText("Marcar encontrados" if t else "Marcar todos")
+        b_desmarcar.setText("Desmarcar encontrados" if t else "Desmarcar todos")
+    busca.textChanged.connect(filtrar)
+
+    QShortcut(QKeySequence(Qt.Key_Escape), pop, pop.close)
+
+    # tamanho: cresce com a lista até ~55% da altura da tela; dali em
+    # diante a lista rola (os botões continuam no topo)
+    pos = btn.mapToGlobal(btn.rect().bottomLeft())
+    tela = QApplication.screenAt(pos) or QApplication.primaryScreen()
+    area = tela.availableGeometry()
+    interno.adjustSize()
+    barra = scroll.verticalScrollBar().sizeHint().width()
+    alt = min(interno.sizeHint().height() + 6, int(area.height() * 0.55))
+    # largura já prevendo o texto maior dos botões ("…encontrados"),
+    # para a janela não mudar de tamanho durante a pesquisa
+    fm = b_marcar.fontMetrics()
+    larg_btn = fm.horizontalAdvance("Desmarcar encontrados") + 24
+    for b in (b_marcar, b_desmarcar):
+        b.setMinimumWidth(larg_btn)
+    larg = min(max(interno.sizeHint().width() + barra + 8,
+                   2 * larg_btn + linha_btn.spacing(), 260), 560)
+    scroll.setFixedSize(larg, max(alt, 60))
+    pop.adjustSize()
+
+    # mantém a janela dentro da tela
+    x = min(pos.x(), area.right() - pop.width())
+    y = pos.y()
+    if y + pop.height() > area.bottom():
+        y = max(area.top(), area.bottom() - pop.height())
+    pop.move(max(area.left(), x), y)
+    pop.show()
+    busca.setFocus()
+
+
 ALL_DIM = ["Ano", "Mes", "Categoria", "Sub_Categoria", "Transacao", "Descricao"]
 
 class AbaPivot(QWidget):
@@ -2484,144 +2638,10 @@ class AbaPivot(QWidget):
         ocultos = sorted((excluidos & na_base) - set(visiveis),
                          key=self._ordem_item)
 
-        pop = QFrame(self, Qt.Popup)
-        pop.setAttribute(Qt.WA_DeleteOnClose)
-        pop.setFrameShape(QFrame.StyledPanel)
-        pop.setStyleSheet("QFrame#excl { background: palette(window); }")
-        pop.setObjectName("excl")
-        lay = QVBoxLayout(pop)
-        lay.setContentsMargins(8, 8, 8, 8)
-        lay.setSpacing(6)
-
-        # Lógica da tela: MARCADO = aparece na tabela. Internamente
-        # continuamos guardando os itens ESCONDIDOS (excluidos1/2): assim as
-        # configurações salvas seguem valendo e itens novos (ex.: uma
-        # categoria criada depois) já aparecem, sem precisar marcá-los.
-        lay.addWidget(QLabel(f"<b>Mostrar itens — {campo}</b>"))
-        dica = "Marque o que <b>deve aparecer</b> na tabela."
-        if restrito:
-            dica += ("<br>Listando só os itens dos grupos marcados "
-                     "na Linha 1.")
-        lbl_dica = QLabel(dica)
-        lbl_dica.setStyleSheet("color:#555; font-size:11px;")
-        lay.addWidget(lbl_dica)
-
-        # botões no topo: sempre visíveis, por maior que seja a lista
-        linha_btn = QHBoxLayout()
-        b_marcar = QPushButton("Marcar todos")
-        b_desmarcar = QPushButton("Desmarcar todos")
-        linha_btn.addWidget(b_marcar)
-        linha_btn.addWidget(b_desmarcar)
-        lay.addLayout(linha_btn)
-
-        busca = QLineEdit()
-        busca.setPlaceholderText("Pesquisar…")
-        busca.setClearButtonEnabled(True)
-        lay.addWidget(busca)
-
-        interno = QWidget()
-        lay_int = QVBoxLayout(interno)
-        lay_int.setContentsMargins(2, 2, 2, 2)
-        lay_int.setSpacing(0)
-
-        estado = {"lote": False}
-        checks = []
-
-        def on_toggle(s, marcado):
-            if marcado:
-                excluidos.discard(s)     # marcado → mostra
-            else:
-                excluidos.add(s)         # desmarcado → esconde
-            if not estado["lote"]:
-                self._gerar()
-
-        def novo_check(s):
-            chk = QCheckBox(s if s.strip() else "(em branco)")
-            chk.setStyleSheet("QCheckBox { padding:3px 6px; }")
-            chk.setChecked(s not in excluidos)
-            chk.toggled.connect(lambda m, s=s: on_toggle(s, m))
-            lay_int.addWidget(chk)
-            checks.append(chk)
-            return chk
-
-        for s in visiveis:
-            novo_check(s)
-        chk_ocultos = []
-        lbl_ocultos = None
-        if ocultos:
-            lbl_ocultos = QLabel("Escondidos, fora da seleção atual:")
-            lbl_ocultos.setStyleSheet(
-                "color:#777; font-size:11px; margin-top:6px;"
-                "border-top:1px solid #ccc; padding-top:4px;")
-            lay_int.addWidget(lbl_ocultos)
-            chk_ocultos = [novo_check(s) for s in ocultos]
-        if not checks:
-            vazio = QLabel("Nenhum item com os filtros atuais.")
-            vazio.setStyleSheet("color:#777; padding:6px;")
-            lay_int.addWidget(vazio)
-            b_marcar.setEnabled(False)
-            b_desmarcar.setEnabled(False)
-            busca.setEnabled(False)
-        lay_int.addStretch()
-
-        scroll = QScrollArea()
-        scroll.setWidget(interno)
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        lay.addWidget(scroll)
-
-        def marcar(valor):
-            # com pesquisa ativa, vale só para os itens encontrados
-            estado["lote"] = True
-            try:
-                for chk in checks:
-                    if not chk.isHidden():
-                        chk.setChecked(valor)
-            finally:
-                estado["lote"] = False
-            self._gerar()
-        b_marcar.clicked.connect(lambda: marcar(True))
-        b_desmarcar.clicked.connect(lambda: marcar(False))
-
-        def filtrar(txt):
-            t = txt.strip().lower()
-            for chk in checks:
-                chk.setHidden(bool(t) and t not in chk.text().lower())
-            if lbl_ocultos is not None:
-                lbl_ocultos.setHidden(all(c.isHidden() for c in chk_ocultos))
-            b_marcar.setText("Marcar encontrados" if t else "Marcar todos")
-            b_desmarcar.setText("Desmarcar encontrados" if t else "Desmarcar todos")
-        busca.textChanged.connect(filtrar)
-
-        QShortcut(QKeySequence(Qt.Key_Escape), pop, pop.close)
-
-        # tamanho: cresce com a lista até ~55% da altura da tela; dali em
-        # diante a lista rola (os botões continuam no topo)
-        pos = btn.mapToGlobal(btn.rect().bottomLeft())
-        tela = QApplication.screenAt(pos) or QApplication.primaryScreen()
-        area = tela.availableGeometry()
-        interno.adjustSize()
-        barra = scroll.verticalScrollBar().sizeHint().width()
-        alt = min(interno.sizeHint().height() + 6, int(area.height() * 0.55))
-        # largura já prevendo o texto maior dos botões ("…encontrados"),
-        # para a janela não mudar de tamanho durante a pesquisa
-        fm = b_marcar.fontMetrics()
-        larg_btn = fm.horizontalAdvance("Desmarcar encontrados") + 24
-        for b in (b_marcar, b_desmarcar):
-            b.setMinimumWidth(larg_btn)
-        larg = min(max(interno.sizeHint().width() + barra + 8,
-                       2 * larg_btn + linha_btn.spacing(), 260), 560)
-        scroll.setFixedSize(larg, max(alt, 60))
-        pop.adjustSize()
-
-        # mantém a janela dentro da tela
-        x = min(pos.x(), area.right() - pop.width())
-        y = pos.y()
-        if y + pop.height() > area.bottom():
-            y = max(area.top(), area.bottom() - pop.height())
-        pop.move(max(area.left(), x), y)
-        pop.show()
-        busca.setFocus()
+        abrir_janela_mostrar(
+            self, btn, campo, visiveis, ocultos, excluidos, self._gerar,
+            dica_extra=("Listando só os itens dos grupos marcados na Linha 1."
+                        if restrito else ""))
 
     def _aplicar_filtros_relatorio(self, df):
         """Aplica os Filtros de Relatório (Ano, Mês, Categoria, Transação,
@@ -2971,6 +2991,9 @@ class AbaDashboard(QWidget):
     def __init__(self):
         super().__init__()
         self._cfg_aplicado = False
+        # itens escondidos pelo "Mostrar itens", por dimensão (ex.:
+        # {"Categoria": {"Investimentos"}}). Valem para a Dashboard inteira.
+        self._ocultos = {d: set() for d in self.DIMS}
         self._build()
         self._restaurar_config()
 
@@ -3012,6 +3035,12 @@ class AbaDashboard(QWidget):
         flt.addWidget(self._dt_ate)
 
         flt.addStretch()
+        # aviso: com itens ocultos, os cartões NÃO mostram o total completo
+        self._lbl_aviso_ocultos = QLabel("")
+        self._lbl_aviso_ocultos.setStyleSheet(
+            "color:#E65100; font-weight:bold; padding:2px 6px;")
+        self._lbl_aviso_ocultos.setVisible(False)
+        flt.addWidget(self._lbl_aviso_ocultos)
         root.addLayout(flt)
 
         # ── cartões de resumo ─────────────────────────────
@@ -3029,7 +3058,24 @@ class AbaDashboard(QWidget):
         tabelas_row = QHBoxLayout()
         tabelas_row.setSpacing(14)
         self._paineis = []
-        for dim_def, tipo_def in self.DEFAULTS:
+        self._lbl_titulos = []
+        self._btn_mostrar = []
+        for i_painel, (dim_def, tipo_def) in enumerate(self.DEFAULTS):
+            coluna = QVBoxLayout()
+            coluna.setSpacing(2)
+            cab = QHBoxLayout()
+            lbl_titulo = QLabel(dim_def)
+            btn_mostrar = QPushButton("Mostrar itens ▼")
+            btn_mostrar.clicked.connect(
+                lambda _, i=i_painel: self._abrir_mostrar(i))
+            cab.addWidget(lbl_titulo)
+            cab.addSpacing(12)
+            cab.addWidget(btn_mostrar)
+            cab.addStretch()
+            coluna.addLayout(cab)
+            self._lbl_titulos.append(lbl_titulo)
+            self._btn_mostrar.append(btn_mostrar)
+
             grp = QGroupBox()
             lay = QVBoxLayout(grp)
             lay.setSpacing(4)
@@ -3059,7 +3105,8 @@ class AbaDashboard(QWidget):
 
             tbl = self._make_table()
             lay.addWidget(tbl)
-            tabelas_row.addWidget(grp)
+            coluna.addWidget(grp, 1)
+            tabelas_row.addLayout(coluna)
             self._paineis.append((grp, cb_dim, cb_tipo, tbl))
         root.addLayout(tabelas_row, 1)
 
@@ -3128,6 +3175,8 @@ class AbaDashboard(QWidget):
                 {"dim": cb_dim.currentText(), "tipo": cb_tipo.currentText()}
                 for _, cb_dim, cb_tipo, _ in self._paineis
             ],
+            "ocultos": {d: sorted(esc) for d, esc in self._ocultos.items()
+                        if esc},
         }})
 
     def _restaurar_config(self):
@@ -3135,6 +3184,9 @@ class AbaDashboard(QWidget):
         if not cfg:
             return
         self._cfg_pendente = cfg
+        for d, itens in (cfg.get("ocultos") or {}).items():
+            if d in self._ocultos:
+                self._ocultos[d] = set(itens)
         paineis_cfg = cfg.get("paineis", [])
         for (grp, cb_dim, cb_tipo, tbl), pcfg in zip(self._paineis, paineis_cfg):
             cb_dim.blockSignals(True); cb_tipo.blockSignals(True)
@@ -3194,6 +3246,11 @@ class AbaDashboard(QWidget):
             de  = self._dt_de.date().toPyDate()
             ate = self._dt_ate.date().toPyDate()
             df = df[(df["_DataDT"].dt.date >= de) & (df["_DataDT"].dt.date <= ate)]
+        # base do período (antes do "Mostrar itens"), usada pelas listas
+        self._df_periodo = df
+        # tira os itens escondidos: valem para a Dashboard inteira
+        df = self._aplicar_ocultos(df)
+        self._atualizar_indicadores_ocultos()
 
         entradas = df[df["Valor"] > 0]["Valor"].sum()
         saidas   = df[df["Valor"] < 0]["Valor"].sum()
@@ -3209,16 +3266,17 @@ class AbaDashboard(QWidget):
             f"font-size:20px;font-weight:bold;color:{cor_sal};border:none;")
         self._card_sal._lbl.setText(fmt_valor(saldo))
 
-        for grp, cb_dim, cb_tipo, tbl in self._paineis:
+        for i_painel, (grp, cb_dim, cb_tipo, tbl) in enumerate(self._paineis):
             dim_nome = cb_dim.currentText()
             dim_col  = self.DIMS[dim_nome]
+            lbl_titulo = self._lbl_titulos[i_painel]
             if dim_nome in self.DIMS_TEMPORAIS:
-                grp.setTitle(dim_nome)
+                lbl_titulo.setText(dim_nome)
                 self._set_colunas_temporais(tbl, dim_nome)
                 self._fill_tabela_temporal(tbl, df, dim_col, dim_nome)
             else:
                 tipo = cb_tipo.currentText()
-                grp.setTitle(f"{dim_nome}  —  {tipo}")
+                lbl_titulo.setText(f"{dim_nome}  —  {tipo}")
                 self._set_colunas_tipo(tbl, dim_nome)
                 self._fill_tabela(tbl, df, dim_col, dim_nome, tipo)
 
@@ -3232,6 +3290,109 @@ class AbaDashboard(QWidget):
                 f"{fmt_valor(row['Valor'])}")
         else:
             self._lbl_maior.setText("")
+
+    # ── "Mostrar itens" (vale para a Dashboard inteira) ───
+    @staticmethod
+    def _chave(col, v):
+        """Texto que identifica um item (Mês/Ano como inteiro: '10', '2026')."""
+        if col in ("Mes", "Ano"):
+            try:
+                return str(int(float(v)))
+            except (TypeError, ValueError):
+                return str(v)
+        return str(v)
+
+    def _dims_ativas(self):
+        """Dimensões exibidas em algum painel, sem repetir. Só elas filtram:
+        assim nada fica escondido por um painel que nem está na tela."""
+        dims = []
+        for _, cb_dim, _, _ in self._paineis:
+            d = cb_dim.currentText()
+            if d not in dims:
+                dims.append(d)
+        return dims
+
+    def _aplicar_ocultos(self, df, exceto=None):
+        for d in self._dims_ativas():
+            if d == exceto or not self._ocultos.get(d):
+                continue
+            col = self.DIMS[d]
+            chaves = df[col].map(lambda v, c=col: self._chave(c, v))
+            df = df[~chaves.isin(self._ocultos[d])]
+        return df
+
+    def _ocultos_existentes(self, d):
+        """Itens escondidos da dimensão d que existem na base."""
+        esc = self._ocultos.get(d) or set()
+        if not esc or not hasattr(self, "_df_full"):
+            return set()
+        col = self.DIMS[d]
+        na_base = {self._chave(col, v) for v in self._df_full[col].dropna().unique()}
+        return esc & na_base
+
+    def _atualizar_indicadores_ocultos(self):
+        """Botões mostram quantos itens estão escondidos e a barra de
+        filtros avisa que os totais não incluem esses itens."""
+        resumo = []
+        for i, (_, cb_dim, _, _) in enumerate(self._paineis):
+            d = cb_dim.currentText()
+            n = len(self._ocultos_existentes(d))
+            btn = self._btn_mostrar[i]
+            if n:
+                btn.setText(f"Mostrar itens ({n} oculto{'s' if n > 1 else ''}) ▼")
+                btn.setStyleSheet("QPushButton { color:#E65100; font-weight:bold; }")
+            else:
+                btn.setText("Mostrar itens ▼")
+                btn.setStyleSheet("")
+        for d in self._dims_ativas():
+            itens = sorted(self._ocultos_existentes(d), key=AbaPivot._ordem_item)
+            if itens:
+                if self.DIMS[d] == "Mes":
+                    itens = [self._rotulo_mes(s) for s in itens]
+                resumo.append(f"{d}: " + ", ".join(itens))
+        self._lbl_aviso_ocultos.setVisible(bool(resumo))
+        if resumo:
+            self._lbl_aviso_ocultos.setText(
+                "⚠ Há itens ocultos — os totais não os incluem")
+            self._lbl_aviso_ocultos.setToolTip("\n".join(resumo))
+
+    @staticmethod
+    def _rotulo_mes(s):
+        try:
+            return f"{int(s)} – {NOMES_MESES.get(int(s), '')}"
+        except ValueError:
+            return s
+
+    def _abrir_mostrar(self, i):
+        if not hasattr(self, "_df_periodo"):
+            return
+        _, cb_dim, cb_tipo, _ = self._paineis[i]
+        d   = cb_dim.currentText()
+        col = self.DIMS[d]
+        # lista o que este painel pode mostrar: período + escolhas dos
+        # OUTROS painéis (+ Saídas/Entradas, quando o painel usa)
+        base = self._aplicar_ocultos(self._df_periodo, exceto=d)
+        if d not in self.DIMS_TEMPORAIS:
+            if cb_tipo.currentText() == "Saídas":
+                base = base[base["Valor"] < 0]
+            else:
+                base = base[base["Valor"] > 0]
+        visiveis = sorted({self._chave(col, v) for v in base[col].dropna().unique()},
+                          key=AbaPivot._ordem_item)
+        esc = self._ocultos.setdefault(d, set())
+        ocultos = sorted(self._ocultos_existentes(d) - set(visiveis),
+                         key=AbaPivot._ordem_item)
+        dica = "Vale para a Dashboard inteira (cartões e painéis)."
+        if any(self._ocultos.get(o) for o in self._dims_ativas() if o != d):
+            dica += "<br>Listando só o que sobra com as escolhas dos outros painéis."
+        abrir_janela_mostrar(
+            self, self._btn_mostrar[i], d, visiveis, ocultos, esc,
+            self._ao_mudar_ocultos, dica_extra=dica,
+            rotulo=self._rotulo_mes if col == "Mes" else None)
+
+    def _ao_mudar_ocultos(self):
+        self._preencher()
+        self._salvar_config()
 
     def _fill_tabela_temporal(self, tbl, df, col, dim_nome):
         tbl.setRowCount(0)
