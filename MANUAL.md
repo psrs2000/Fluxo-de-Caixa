@@ -223,9 +223,9 @@ Esse é exatamente o resultado mostrado na imagem acima.
 | Campo | O que faz |
 |---|---|
 | **Linha 1 (grupo)** | A dimensão principal que vira uma linha na tabela (ex: Categoria) |
-| **Excluir itens ▼** (ao lado da Linha 1) | Abre um menu com checkboxes para **esconder** itens específicos daquela dimensão da análise (ex: esconder a categoria "Renda" para ver só as despesas) — veja a seção 6.4 |
+| **Mostrar itens ▼** (ao lado da Linha 1) | Abre uma lista com checkboxes para escolher **quais itens** daquela dimensão aparecem na análise: marcado aparece, desmarcado fica escondido (ex: desmarcar a categoria "Renda" para ver só as despesas) — veja a seção 6.4 |
 | **Linha 2 (subgrupo)** | Uma segunda dimensão, opcional, que aparece "dentro" de cada grupo da Linha 1, como uma sub-linha expansível. Escolha `(nenhuma)` para não usar |
-| **Excluir itens ▼** (ao lado da Linha 2) | O mesmo recurso de exclusão, mas para a dimensão da Linha 2 (lista só os itens dos grupos que ficaram na Linha 1) |
+| **Mostrar itens ▼** (ao lado da Linha 2) | O mesmo recurso, mas para a dimensão da Linha 2 (lista só os itens dos grupos marcados na Linha 1) |
 | **Colunas** | A dimensão que vira colunas da tabela (ex: Mês). Escolha `(nenhuma)` para ter uma única coluna de valor |
 | **Agregar** | Como os valores são calculados dentro de cada célula: `sum` (soma), `count` (contagem de lançamentos), `mean` (média), `min` (mínimo) ou `max` (máximo) |
 | **Total Geral** | Mostra/esconde a linha (e coluna) de Total Geral, em verde |
@@ -239,32 +239,34 @@ Você pode usar qualquer um destes campos em Linha 1, Linha 2 ou Colunas:
 
 `Ano`, `Mês`, `Categoria`, `Sub-Categoria`, `Transação`, `Descrição`
 
-### 6.4 Excluindo itens específicos da análise
+### 6.4 Escolhendo quais itens mostrar
 
-Às vezes você quer analisar só as despesas, sem a Renda aparecendo misturada — ou quer comparar só algumas categorias específicas. Para isso, clique em **"Excluir itens ▼"** ao lado da Linha 1 (ou Linha 2):
+Às vezes você quer analisar só as despesas, sem a Renda aparecendo misturada — ou quer comparar só algumas categorias específicas. Para isso, clique em **"Mostrar itens ▼"** ao lado da Linha 1 (ou Linha 2):
 
-Abre-se uma janelinha com uma lista de checkboxes, um para cada valor daquela dimensão. Marque os que você quer **esconder** da análise; a tabela se atualiza na hora.
+Abre-se uma janelinha com uma lista de checkboxes, um para cada valor daquela dimensão. **Marcado = aparece na tabela; desmarcado = fica escondido.** No começo, tudo vem marcado. A tabela se atualiza na hora a cada clique.
 
-<img src="manual_assets/11_excluir_itens.png" width="320" alt="Janela Excluir itens">
+<img src="manual_assets/11_mostrar_itens.png" width="320" alt="Janela Mostrar itens">
 
 No topo da janela ficam dois botões, sempre visíveis, mesmo quando a lista é longa:
 
-- **Marcar todos** — esconde tudo de uma vez (útil quando você quer começar do zero e escolher só 1 ou 2 itens para deixar visível, desmarcando-os manualmente depois)
-- **Desmarcar todos** — volta a mostrar tudo
+- **Marcar todos** — volta a mostrar tudo
+- **Desmarcar todos** — esconde tudo de uma vez. É o jeito mais rápido de ver **só 1 ou 2 itens**: clique em *Desmarcar todos* e depois marque apenas os que você quer (ex.: só **Alimentação**)
+
+Itens novos (por exemplo, uma categoria criada depois) já aparecem **marcados**, para nada ficar escondido sem você perceber.
 
 Logo abaixo há um campo **Pesquisar…**: digite parte do nome (ex.: `pedágio`) e a lista mostra só os itens que combinam. Com uma pesquisa ativa, os botões passam a se chamar **Marcar encontrados** / **Desmarcar encontrados** e valem **só para os itens encontrados**. Listas longas ganham barra de rolagem.
 
 A lista mostra **só os itens que podem aparecer na tabela**:
 
 - Ela respeita os **Filtros de Relatório** (seção 6.5). Ex.: com o filtro Ano = 2026, só aparecem itens que têm lançamentos em 2026.
-- Na **Linha 2**, ela respeita também o que foi excluído na **Linha 1**. Ex.: se na Linha 1 você deixou só **Alimentação**, o "Excluir itens" da Linha 2 lista só as subcategorias de Alimentação (Mercado, Restaurante, Padaria…), e não as de todas as categorias.
-- Itens que você **já tinha excluído** e que não aparecem com a seleção atual continuam no fim da lista, marcados, sob o título *"Já excluídos, fora da seleção atual"*, para que você possa desmarcá-los se quiser.
+- Na **Linha 2**, ela respeita também o que está marcado na **Linha 1**. Ex.: se na Linha 1 você deixou marcada só **Alimentação**, o "Mostrar itens" da Linha 2 lista só as subcategorias de Alimentação (Mercado, Restaurante, Padaria…), e não as de todas as categorias.
+- Itens que você **escondeu** e que não aparecem com a seleção atual continuam no fim da lista, desmarcados, sob o título *"Escondidos, fora da seleção atual"*, para que você possa marcá-los de novo se quiser.
 
-Essa configuração de exclusão é **salva automaticamente** e restaurada na próxima vez que você abrir o programa.
+Essa escolha é **salva automaticamente** e restaurada na próxima vez que você abrir o programa.
 
 ### 6.5 Filtros de Relatório
 
-Abaixo da Estrutura, mais um conjunto de filtros, que **restringe quais lançamentos entram na análise** (diferente da exclusão de itens, que só esconde linhas/colunas do resultado já calculado):
+Abaixo da Estrutura, mais um conjunto de filtros, que **restringe quais lançamentos entram na análise** (diferente do "Mostrar itens", que só esconde linhas/colunas do resultado já calculado):
 
 | Filtro | O que faz |
 |---|---|
@@ -331,13 +333,36 @@ Cada uma das três tabelas tem dois controles no topo:
 
 Você pode configurar livremente cada uma das três tabelas para mostrar o que for mais útil para você — por exemplo: a 1ª mostrando o ranking de Categorias de despesa, a 2ª o ranking de Sub-Categorias, e a 3ª a evolução mensal (Entradas/Saídas/Saldo).
 
-### 7.4 "Maior gasto único"
+### 7.4 Mostrar itens: escondendo itens da Dashboard
+
+Ao lado do título de cada uma das três tabelas há um botão **"Mostrar itens ▼"**, igual ao da Tabela Dinâmica (seção 6.4): **marcado = aparece; desmarcado = fica escondido**. A janela tem os mesmos botões **Marcar todos / Desmarcar todos** no topo e o campo **Pesquisar…**.
+
+Na Dashboard, o que você desmarca **some da aba inteira**, e não só daquela tabela. Exemplo: desmarcando **Investimentos** no painel *Categoria*:
+
+- os cartões **Total Saídas**, **Saldo** e **Registros** passam a ser calculados sem os investimentos;
+- os **percentuais** das tabelas são recalculados;
+- o painel *Sub-Categoria* deixa de mostrar as subcategorias de Investimentos, e o painel *Mês* mostra cada mês sem esses valores;
+- o **Maior gasto único** passa a ser o maior gasto entre o que sobrou.
+
+![Dashboard com a categoria Investimentos oculta](manual_assets/12_dashboard_mostrar_itens.png)
+
+É o jeito de ver o **gasto real do dia a dia**, sem aplicações, transferências entre contas e outros lançamentos que distorcem os totais.
+
+Detalhes:
+
+- Cada painel lista só o que **sobra com as escolhas dos outros painéis** (com só Alimentação marcada no painel Categoria, o painel Sub-Categoria lista só as subcategorias de Alimentação).
+- Para você não esquecer que há algo escondido, o botão fica **laranja** e mostra quantos itens estão ocultos, por exemplo *"Mostrar itens (1 oculto)"*. Além disso, aparece no topo da aba o aviso **"⚠ Há itens ocultos — os totais não os incluem"**; parando o mouse sobre ele, você vê a lista do que está oculto.
+- Só valem as escolhas das dimensões que estão **na tela**. Se você trocar o painel de *Categoria* para *Transação*, os itens de Categoria que estavam ocultos voltam a contar; voltando para *Categoria*, eles são escondidos de novo.
+- Para mostrar tudo de novo, abra a janela e clique em **Marcar todos**.
+- As escolhas da Dashboard são **independentes** das da Tabela Dinâmica.
+
+### 7.5 "Maior gasto único"
 
 No rodapé da aba, uma linha sempre mostra qual foi o **maior gasto único** (a despesa de maior valor) dentro do período filtrado, com data, categoria, descrição e valor — ótimo para identificar rapidamente aquele gasto fora da curva.
 
-### 7.5 Configuração salva automaticamente
+### 7.6 Configuração salva automaticamente
 
-Assim como na Tabela Dinâmica, a configuração de cada tabela do Dashboard (qual dimensão e qual tipo escolhido), o filtro de Ano/Mês e se o filtro por período está ligado — tudo é lembrado entre sessões. Apenas as datas exatas do período voltam sempre para a data de hoje, para evitar que você abra o programa meses depois e veja um período "esquecido" e desatualizado.
+Assim como na Tabela Dinâmica, a configuração de cada tabela do Dashboard (qual dimensão e qual tipo escolhido), os itens ocultos pelo "Mostrar itens", o filtro de Ano/Mês e se o filtro por período está ligado — tudo é lembrado entre sessões. Apenas as datas exatas do período voltam sempre para a data de hoje, para evitar que você abra o programa meses depois e veja um período "esquecido" e desatualizado.
 
 ---
 
@@ -492,7 +517,7 @@ Cadastre o primeiro normalmente. Para os próximos, use o botão "Limpar" — el
 Selecione o lançamento na tabela e clique em "Duplicar Selecionado" — ele copia tudo, inclusive Descrição e Valor. Ajuste a Data e clique em "Salvar".
 
 **"Quero ver só as despesas, sem a Renda aparecendo na Tabela Dinâmica."**
-Use o filtro "Valores: Somente negativos" na seção "Filtros de Relatório", ou, se quiser excluir especificamente a categoria "Renda" mas manter a opção de ver tudo, use "Excluir itens ▼" ao lado da Linha 1 e marque "Renda".
+Use o filtro "Valores: Somente negativos" na seção "Filtros de Relatório", ou, se quiser excluir especificamente a categoria "Renda" mas manter a opção de ver tudo, use "Mostrar itens ▼" ao lado da Linha 1 e desmarque "Renda".
 
 **"Por que a coluna Total Geral mudou quando troquei o 'Agregar' de sum para mean?"**
 Isso é esperado e correto: quando você pede a média (ou mínimo/máximo/contagem), o Total Geral também passa a mostrar essa mesma métrica aplicada sobre o total de registros, e não mais a soma. Veja a seção 5.2.
