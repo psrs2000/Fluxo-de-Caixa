@@ -2,30 +2,42 @@
 
 import * as db from "./db.js";
 import { iniciarDados } from "./dados.js";
+import { iniciarPivot } from "./pivot.js";
 import { iniciarDashboard } from "./dashboard.js";
+import { iniciarMedias } from "./medias.js";
+import { iniciarCategorias } from "./categorias.js";
 import { iniciarArquivo } from "./arquivo.js";
+import { iniciarConfig } from "./config.js";
 import { toast, lerConfig, gravarConfig } from "./ui.js";
 
-const ABAS = ["dados", "dash", "arquivo"];
+const ABAS = ["dados", "pivot", "dash", "medias", "mais", "cat", "arquivo", "config"];
+const DO_MAIS = new Set(["mais", "cat", "arquivo", "config"]);   // no celular, ficam em "Mais"
+const largo = window.matchMedia("(min-width: 900px)");
 
 function mostrarAba(nome) {
   if (!ABAS.includes(nome)) nome = "dados";
-  for (const a of ABAS) {
-    document.getElementById(`aba-${a}`).hidden = a !== nome;
-    const b = document.querySelector(`nav.abas button[data-aba="${a}"]`);
-    if (a === nome) b.setAttribute("aria-current", "page");
+  if (nome === "mais" && largo.matches) nome = "cat";        // tela larga não tem "Mais"
+  for (const a of ABAS) document.getElementById(`aba-${a}`).hidden = a !== nome;
+  for (const b of document.querySelectorAll("nav.abas button")) {
+    const atual = b.dataset.aba === nome || (b.dataset.aba === "mais" && DO_MAIS.has(nome));
+    if (atual) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   }
   gravarConfig("fluxo.app", { aba: nome });
   window.scrollTo(0, 0);
+  document.dispatchEvent(new CustomEvent("aba-mostrada", { detail: `aba-${nome}` }));
 }
 
 async function iniciar() {
   try {
     await db.iniciar();
     iniciarDados();
+    iniciarPivot();
     iniciarDashboard();
+    iniciarMedias();
+    iniciarCategorias();
     iniciarArquivo();
+    iniciarConfig();
   } catch (e) {
     console.error(e);
     document.getElementById("carregando").innerHTML =
@@ -36,6 +48,15 @@ async function iniciar() {
   for (const b of document.querySelectorAll("nav.abas button")) {
     b.onclick = () => mostrarAba(b.dataset.aba);
   }
+  // botões do menu "Mais" e "‹ Mais" (voltar)
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-ir]");
+    if (b) mostrarAba(b.dataset.ir);
+  });
+  document.addEventListener("ir-para-aba", (ev) => mostrarAba(ev.detail));
+  largo.addEventListener("change", () => {
+    if (largo.matches && !document.getElementById("aba-mais").hidden) mostrarAba("cat");
+  });
   // botões "Cancelar" / ✕ das janelas
   document.addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-fechar]");

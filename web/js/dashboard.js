@@ -2,8 +2,8 @@
 // (o que é desmarcado some da Dashboard inteira — igual à versão desktop).
 
 import * as db from "./db.js";
-import { NOMES_MESES, fmtValor, corValor, ordemItem, esc, rotuloMes } from "./util.js";
-import { preencherSelect, lerConfig, gravarConfig } from "./ui.js";
+import { NOMES_MESES, fmtValor, corValor, ordemItem, esc, rotuloMes, filtrarPeriodo } from "./util.js";
+import { preencherSelect, lerConfig, gravarConfig, ligarPeriodo, quandoVisivel } from "./ui.js";
 import { abrirMostrar } from "./mostrar.js";
 
 const DIMS = {
@@ -13,6 +13,7 @@ const DIMS = {
 const TEMPORAIS = new Set(["Mês", "Ano"]);
 const PADRAO = {
   ano: "", mes: "",
+  periodo: { ligado: false, de: "", ate: "" },
   paineis: [{ dim: "Categoria", tipo: "Saídas" }, { dim: "Sub-Categoria", tipo: "Saídas" }, { dim: "Mês", tipo: "Saídas" }],
   ocultos: {},
 };
@@ -37,6 +38,8 @@ export function iniciarDashboard() {
   $("g-ano").onchange = $("g-mes").onchange = () => {
     cfg.ano = $("g-ano").value; cfg.mes = $("g-mes").value; salvar(); desenhar();
   };
+  if (!cfg.periodo || typeof cfg.periodo !== "object") cfg.periodo = { ...PADRAO.periodo };
+  ligarPeriodo("g", cfg.periodo, () => { salvar(); desenhar(); });
   $("g-paineis").addEventListener("change", (ev) => {
     const el = ev.target, i = Number(el.closest(".painel").dataset.i);
     if (el.classList.contains("p-dim")) cfg.paineis[i].dim = el.value;
@@ -51,8 +54,7 @@ export function iniciarDashboard() {
     if (ev.target.closest(".p-mostrar")) abrirMostrarPainel(i);
     if (ev.target.closest(".p-todos")) { expandido[i] = !expandido[i]; desenhar(); }
   });
-  db.aoMudar(desenhar);
-  desenhar();
+  db.aoMudar(quandoVisivel("aba-dash", desenhar));
 }
 
 function salvar() {
@@ -98,9 +100,9 @@ function desenhar() {
   preencherSelect($("g-mes"), [["", "Todos os meses"],
     ...NOMES_MESES.slice(1).map((n, i) => [String(i + 1), n])], cfg.mes);
 
-  basePeriodo = todos.filter((r) =>
+  basePeriodo = filtrarPeriodo(todos.filter((r) =>
     (!$("g-ano").value || String(r.Ano) === $("g-ano").value) &&
-    (!$("g-mes").value || String(r.Mes) === $("g-mes").value));
+    (!$("g-mes").value || String(r.Mes) === $("g-mes").value)), cfg.periodo);
   const regs = aplicarOcultos(basePeriodo);
 
   // cartões

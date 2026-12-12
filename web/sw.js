@@ -1,12 +1,12 @@
 // Service worker: guarda o app no aparelho para funcionar sem internet.
 // AO PUBLICAR MUDANÇAS NO APP, AUMENTE A VERSÃO abaixo — é assim que os
 // aparelhos percebem que há versão nova.
-const VERSAO = "fluxo-web-0.1.0";
+const VERSAO = "fluxo-web-0.2.0";
 
 const ARQUIVOS = [
   "./", "index.html", "manifest.webmanifest", "css/app.css",
-  "js/app.js", "js/db.js", "js/dados.js", "js/dashboard.js", "js/arquivo.js",
-  "js/mostrar.js", "js/ui.js", "js/util.js",
+  "js/app.js", "js/db.js", "js/dados.js", "js/pivot.js", "js/dashboard.js", "js/medias.js",
+  "js/categorias.js", "js/arquivo.js", "js/config.js", "js/mostrar.js", "js/ui.js", "js/util.js",
   "vendor/sql-wasm.js", "vendor/sql-wasm.wasm", "vendor/xlsx.full.min.js",
   "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png",
 ];

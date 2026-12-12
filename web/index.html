@@ -27,6 +27,7 @@
   <main hidden>
     <!-- ── DADOS ───────────────────────────────────────────────────── -->
     <section id="aba-dados" class="aba">
+      <div id="d-lembrete" class="lembrete" hidden></div>
       <div class="filtros">
         <select id="d-ano" aria-label="Ano"></select>
         <select id="d-mes" aria-label="Mês"></select>
@@ -38,11 +39,99 @@
       <button id="d-novo" type="button" class="fab" aria-label="Novo lançamento">+</button>
     </section>
 
+    <!-- ── TABELA DINÂMICA ─────────────────────────────────────────── -->
+    <section id="aba-pivot" class="aba" hidden>
+      <details class="config" id="t-box-estr">
+        <summary>Estrutura <span class="cfg-resumo" id="t-resumo-estr"></span></summary>
+        <div class="grade">
+          <div class="campo"><span>Linha 1 (grupo)</span>
+            <div class="com-botao"><select id="t-l1" aria-label="Linha 1"></select>
+              <button type="button" id="t-m1" class="b-mostrar">Mostrar itens ▾</button></div></div>
+          <div class="campo"><span>Linha 2 (subgrupo)</span>
+            <div class="com-botao"><select id="t-l2" aria-label="Linha 2"></select>
+              <button type="button" id="t-m2" class="b-mostrar">Mostrar itens ▾</button></div></div>
+          <label class="campo">Colunas<select id="t-col"></select></label>
+          <label class="campo">Agregar<select id="t-agg"></select></label>
+          <div class="checks">
+            <label class="chk"><input type="checkbox" id="t-total"> Total Geral</label>
+            <label class="chk"><input type="checkbox" id="t-pct"> Mostrar como %</label>
+          </div>
+        </div>
+      </details>
+      <details class="config" id="t-box-flt">
+        <summary>Filtros de relatório <span class="cfg-resumo" id="t-resumo-flt"></span></summary>
+        <div class="grade">
+          <label class="campo">Ano<select id="t-ano"></select></label>
+          <label class="campo">Mês<select id="t-mes"></select></label>
+          <label class="campo">Categoria<select id="t-cat"></select></label>
+          <label class="campo">Sub-Categoria<select id="t-sub"></select></label>
+          <label class="campo">Transação<select id="t-tran"></select></label>
+          <div class="campo"><span>Valores</span>
+            <div class="checks">
+              <label class="chk"><input type="radio" name="t-val" value="todos" checked> Todos</label>
+              <label class="chk"><input type="radio" name="t-val" value="pos"> Só positivos</label>
+              <label class="chk"><input type="radio" name="t-val" value="neg"> Só negativos</label>
+            </div></div>
+          <div class="periodo">
+        <label class="chk"><input type="checkbox" id="t-per"> Período</label>
+        <input type="date" id="t-de" aria-label="De">
+        <span>a</span>
+        <input type="date" id="t-ate" aria-label="Até">
+      </div>
+          <button type="button" id="t-limpar" class="b-leve">Limpar filtros</button>
+        </div>
+      </details>
+      <div class="t-barra">
+        <button type="button" id="t-exp">▼ Expandir tudo</button>
+        <button type="button" id="t-rec">▶ Recolher tudo</button>
+        <button type="button" id="t-excel">📊 Excel</button>
+      </div>
+      <p id="t-status" class="resumo"></p>
+      <div class="t-rolagem"><table id="t-tabela" class="pivot"></table></div>
+    </section>
+
+    <!-- ── MÉDIAS ──────────────────────────────────────────────────── -->
+    <section id="aba-medias" class="aba" hidden>
+      <div class="filtros">
+        <select id="m-ano" aria-label="Ano"></select>
+        <select id="m-mes" aria-label="Mês"></select>
+        <label class="campo-inline">Agrupar por
+          <select id="m-gran"><option>Mês</option><option>Ano</option></select></label>
+      </div>
+      <div class="periodo">
+        <label class="chk"><input type="checkbox" id="m-per"> Período</label>
+        <input type="date" id="m-de" aria-label="De">
+        <span>a</span>
+        <input type="date" id="m-ate" aria-label="Até">
+      </div>
+      <details class="config" id="m-box-sim">
+        <summary>Simular meta <span class="cfg-resumo" id="m-resumo-sim"></span></summary>
+        <div class="grade sim">
+          <label class="campo">Faturamento (%)<input type="number" id="m-fat" step="any" value="0"></label>
+          <label class="campo">Despesas (%)<input type="number" id="m-desp" step="any" value="0"></label>
+          <p class="dica">0 = saldo atual; negativo reduz (ex.: −10 nas despesas = gastar 10% menos).</p>
+        </div>
+      </details>
+      <div id="m-destaque" class="destaque">
+        <small>Saldo médio por período</small>
+        <b id="m-saldo">—</b>
+        <small id="m-sim" hidden></small>
+      </div>
+      <p id="m-previsao" class="aviso" hidden></p>
+      <div id="m-paineis" class="paineis"></div>
+    </section>
+
     <!-- ── DASHBOARD ───────────────────────────────────────────────── -->
     <section id="aba-dash" class="aba" hidden>
       <div class="filtros">
         <select id="g-ano" aria-label="Ano"></select>
         <select id="g-mes" aria-label="Mês"></select>
+      </div>
+      <div class="periodo">
+        <label class="chk"><input type="checkbox" id="g-per"> Período</label>
+        <input type="date" id="g-de" aria-label="De">
+        <span>a</span>
+        <input type="date" id="g-ate" aria-label="Até">
       </div>
       <div class="cartoes">
         <div class="cartao entradas"><small>Entradas</small><b id="c-ent"></b></div>
@@ -57,6 +146,7 @@
 
     <!-- ── ARQUIVO ─────────────────────────────────────────────────── -->
     <section id="aba-arquivo" class="aba" hidden>
+      <button type="button" class="voltar" data-ir="mais">‹ Mais</button>
       <div class="bloco">
         <h2>Seus dados neste aparelho</h2>
         <p id="a-resumo"></p>
@@ -106,15 +196,80 @@
         <button id="a-apagar" type="button" class="botao perigo">🗑 Apagar todos os dados deste aparelho</button>
       </div>
 
-      <p class="sobre">Fluxo de Caixa — versão web (protótipo 0.1).<br>
-        Os dados ficam só neste aparelho; nada é enviado para a internet.</p>
+      <p class="sobre">Os dados ficam só neste aparelho; nada é enviado para a internet.</p>
+    </section>
+
+    <!-- ── MAIS (celular) ──────────────────────────────────────────── -->
+    <section id="aba-mais" class="aba" hidden>
+      <div class="menu-mais">
+        <button type="button" data-ir="cat"><span aria-hidden="true">🗂️</span>
+          <b>Categorias</b><small>Categorias, sub-categorias e transações</small></button>
+        <button type="button" data-ir="arquivo"><span aria-hidden="true">💾</span>
+          <b>Arquivo</b><small>Abrir, importar, exportar e fazer cópia dos dados</small></button>
+        <button type="button" data-ir="config"><span aria-hidden="true">⚙️</span>
+          <b>Configurações</b><small>Avisos de data e lembrete de cópia</small></button>
+      </div>
+    </section>
+
+    <!-- ── CATEGORIAS ──────────────────────────────────────────────── -->
+    <section id="aba-cat" class="aba" hidden>
+      <button type="button" class="voltar" data-ir="mais">‹ Mais</button>
+      <p class="dica-aba">Cadastre aqui as Categorias, Sub-Categorias e Transações que aparecem
+        no formulário de lançamento. Cada Sub-Categoria pertence a uma Categoria.
+        Renomear também corrige os lançamentos que já usam o nome.</p>
+      <div class="bloco">
+        <div class="bloco-cab"><h2>Categorias e Sub-Categorias</h2>
+          <button type="button" id="k-nova-cat" class="b-add">+ Nova</button></div>
+        <ul id="k-cats" class="cad"></ul>
+      </div>
+      <div class="bloco">
+        <div class="bloco-cab"><h2>Transações</h2>
+          <button type="button" id="k-nova-tran" class="b-add">+ Nova</button></div>
+        <ul id="k-trans" class="cad"></ul>
+      </div>
+    </section>
+
+    <!-- ── CONFIGURAÇÕES ───────────────────────────────────────────── -->
+    <section id="aba-config" class="aba" hidden>
+      <button type="button" class="voltar" data-ir="mais">‹ Mais</button>
+      <div class="bloco">
+        <h2>Validação de datas</h2>
+        <p>Ao salvar um lançamento, o app avisa se a data estiver muito longe de hoje
+          (ajuda a pegar erros como o ano trocado).</p>
+        <label class="linha-num">Avisar se estiver mais de
+          <input type="number" id="s-pas" min="0" step="1" inputmode="numeric"> dias no passado</label>
+        <label class="linha-num">Avisar se estiver mais de
+          <input type="number" id="s-fut" min="0" step="1" inputmode="numeric"> dias no futuro</label>
+        <p><small>0 no futuro = qualquer data futura avisa.</small></p>
+      </div>
+      <div class="bloco">
+        <h2>Cópia de segurança</h2>
+        <p>Os dados ficam só neste aparelho. Se o celular for perdido ou o navegador for
+          limpo, só uma cópia salva em outro lugar (Drive, e-mail, computador) os recupera.</p>
+        <label class="linha-num">Lembrar de fazer cópia a cada
+          <input type="number" id="s-lembrete" min="0" step="1" inputmode="numeric"> dias</label>
+        <p><small>0 = não lembrar.</small></p>
+        <p id="s-ultima"></p>
+        <button type="button" id="s-copiar" class="botao">💾 Fazer cópia agora</button>
+      </div>
+      <div class="bloco">
+        <h2>Senha</h2>
+        <p>A versão web não pede senha: quem protege os dados é o bloqueio de tela do
+          celular (ou a senha do seu usuário no computador).</p>
+      </div>
+      <p class="sobre" id="s-versao"></p>
     </section>
   </main>
 
   <nav class="abas" hidden>
     <button type="button" data-aba="dados"><span aria-hidden="true">📋</span>Dados</button>
+    <button type="button" data-aba="pivot"><span aria-hidden="true">🧮</span>Tabela</button>
     <button type="button" data-aba="dash"><span aria-hidden="true">📊</span>Dashboard</button>
-    <button type="button" data-aba="arquivo"><span aria-hidden="true">💾</span>Arquivo</button>
+    <button type="button" data-aba="medias"><span aria-hidden="true">📈</span>Médias</button>
+    <button type="button" data-aba="mais" class="so-celular"><span aria-hidden="true">☰</span>Mais</button>
+    <button type="button" data-aba="cat" class="so-largo"><span aria-hidden="true">🗂️</span>Categorias</button>
+    <button type="button" data-aba="arquivo" class="so-largo"><span aria-hidden="true">💾</span>Arquivo</button>
+    <button type="button" data-aba="config" class="so-largo"><span aria-hidden="true">⚙️</span>Configurações</button>
   </nav>
 
   <!-- ── formulário de lançamento ────────────────────────────────── -->

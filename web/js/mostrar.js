@@ -13,21 +13,31 @@ import { esc } from "./util.js";
  *   escondidos — Set com os itens escondidos (alterado aqui)
  *   aoMudar    — chamado após cada mudança (uma vez só em Marcar/Desmarcar todos)
  *   rotulo     — texto exibido para cada item (opcional)
+ *
+ * Modo "escolher" (aba Médias): em vez de `escondidos`, passe `marcados`
+ * (Set dos itens MARCADOS — itens novos começam desmarcados), além de
+ * `titulo` e `dicaBase` para o texto da janela.
  */
 export function abrirMostrar(o) {
   const rotulo = o.rotulo || ((s) => (s.trim() ? s : "(em branco)"));
   const dlg = document.getElementById("dlg-mostrar");
+  const marcado = (s) => (o.marcados ? o.marcados.has(s) : !o.escondidos.has(s));
+  const definir = (s, sim) => {
+    if (o.marcados) { if (sim) o.marcados.add(s); else o.marcados.delete(s); }
+    else if (sim) o.escondidos.delete(s);
+    else o.escondidos.add(s);
+  };
   const item = (s) => `
-    <label class="item"><input type="checkbox" value="${esc(s)}"${o.escondidos.has(s) ? "" : " checked"}>
+    <label class="item"><input type="checkbox" value="${esc(s)}"${marcado(s) ? " checked" : ""}>
     <span>${esc(rotulo(s))}</span></label>`;
 
   dlg.innerHTML = `
     <form method="dialog" class="folha">
       <header>
-        <h2>Mostrar itens — ${esc(o.nome)}</h2>
+        <h2>${esc(o.titulo || "Mostrar itens")} — ${esc(o.nome)}</h2>
         <button class="fechar" value="ok" aria-label="Fechar">✕</button>
       </header>
-      <p class="dica">Marque o que <b>deve aparecer</b>.${o.dica ? "<br>" + o.dica : ""}</p>
+      <p class="dica">${o.dicaBase || "Marque o que <b>deve aparecer</b>."}${o.dica ? "<br>" + o.dica : ""}</p>
       <div class="linha-botoes">
         <button type="button" data-acao="todos">Marcar todos</button>
         <button type="button" data-acao="nenhum">Desmarcar todos</button>
@@ -48,8 +58,7 @@ export function abrirMostrar(o) {
 
   for (const c of checks) {
     c.addEventListener("change", () => {
-      if (c.checked) o.escondidos.delete(c.value);
-      else o.escondidos.add(c.value);
+      definir(c.value, c.checked);
       if (!lote) o.aoMudar();
     });
   }

@@ -1,6 +1,6 @@
 // Pequenos utilitários de tela: aviso rápido ("toast") com botão opcional.
 
-import { esc } from "./util.js";
+import { esc, hojeIso } from "./util.js";
 
 let timerToast = null;
 
@@ -37,4 +37,55 @@ export function lerConfig(chave, padrao) {
 
 export function gravarConfig(chave, valor) {
   try { localStorage.setItem(chave, JSON.stringify(valor)); } catch (_) { /* sem espaço */ }
+}
+
+/**
+ * Liga os campos "Período" (caixa + De/Até) de uma aba. `estado` = {ligado, de, ate}
+ * é alterado aqui. Ao ligar sem datas, começa em hoje (como o desktop).
+ */
+export function ligarPeriodo(prefixo, estado, aoMudar) {
+  const chk = document.getElementById(`${prefixo}-per`);
+  const de = document.getElementById(`${prefixo}-de`);
+  const ate = document.getElementById(`${prefixo}-ate`);
+  const mostrar = () => {
+    chk.checked = !!estado.ligado;
+    de.disabled = ate.disabled = !estado.ligado;
+    de.value = estado.de || "";
+    ate.value = estado.ate || "";
+    chk.closest(".periodo").classList.toggle("ativo", !!estado.ligado);
+  };
+  chk.onchange = () => {
+    estado.ligado = chk.checked;
+    if (estado.ligado && !estado.de) estado.de = hojeIso();
+    if (estado.ligado && !estado.ate) estado.ate = hojeIso();
+    mostrar(); aoMudar();
+  };
+  de.onchange = () => { estado.de = de.value; aoMudar(); };
+  ate.onchange = () => { estado.ate = ate.value; aoMudar(); };
+  mostrar();
+}
+
+/**
+ * Redesenho "preguiçoso": se a aba está escondida, só marca que precisa
+ * redesenhar e faz isso quando ela for mostrada. Devolve a função de pedir.
+ */
+export function quandoVisivel(idSecao, desenhar) {
+  const sec = document.getElementById(idSecao);
+  let pendente = true;
+  document.addEventListener("aba-mostrada", (ev) => {
+    if (ev.detail === idSecao && pendente) { pendente = false; desenhar(); }
+  });
+  return () => {
+    if (sec.hidden) pendente = true;
+    else { pendente = false; desenhar(); }
+  };
+}
+
+/** Quando foi feita a última cópia do dados.db (ms) — para o lembrete. */
+export function registrarCopia() {
+  try { localStorage.setItem("fluxo.ultimaCopia", String(Date.now())); } catch (_) { /* ignora */ }
+  document.dispatchEvent(new Event("copia-feita"));
+}
+export function ultimaCopia() {
+  try { return Number(localStorage.getItem("fluxo.ultimaCopia")) || null; } catch (_) { return null; }
 }

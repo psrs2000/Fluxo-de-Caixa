@@ -3,7 +3,7 @@
 
 import * as db from "./db.js";
 import { parseData, esc } from "./util.js";
-import { toast } from "./ui.js";
+import { toast, registrarCopia } from "./ui.js";
 
 const $ = (id) => document.getElementById(id);
 let eventoInstalar = null;
@@ -12,7 +12,7 @@ export function iniciarArquivo() {
   $("a-abrir-db").onchange = (ev) => abrirDb(ev.target);
   $("a-importar").onchange = (ev) => importarPlanilha(ev.target);
   $("a-compartilhar").onclick = compartilharDb;
-  $("a-baixar").onclick = () => baixar(new Blob([db.exportarBytes()], { type: "application/x-sqlite3" }), nomeArquivo("db"));
+  $("a-baixar").onclick = baixarDb;
   $("a-excel").onclick = exportarExcel;
   $("a-apagar").onclick = apagarTudo;
   $("a-instalar").onclick = async () => {
@@ -28,8 +28,7 @@ export function iniciarArquivo() {
     $("a-instalar").hidden = false;
   });
   // o botão "Compartilhar" só aparece onde o aparelho permite enviar arquivos
-  const teste = new File([new Uint8Array(1)], "dados.db", { type: "application/octet-stream" });
-  $("a-compartilhar").hidden = !(navigator.canShare && navigator.canShare({ files: [teste] }));
+  $("a-compartilhar").hidden = !podeCompartilhar();
   db.aoMudar(desenharResumo);
   desenharResumo();
 }
@@ -64,14 +63,31 @@ function baixar(blob, nome) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+function podeCompartilhar() {
+  const teste = new File([new Uint8Array(1)], "dados.db", { type: "application/octet-stream" });
+  return !!(navigator.canShare && navigator.canShare({ files: [teste] }));
+}
+
+function baixarDb() {
+  baixar(new Blob([db.exportarBytes()], { type: "application/x-sqlite3" }), nomeArquivo("db"));
+  registrarCopia();
+}
+
 async function compartilharDb() {
   await db.salvarAgora();
   const arq = new File([db.exportarBytes()], "dados.db", { type: "application/octet-stream" });
   try {
     await navigator.share({ files: [arq], title: "Fluxo de Caixa — dados.db" });
+    registrarCopia();
   } catch (e) {
     if (e.name !== "AbortError") toast("Não foi possível compartilhar. Use “Baixar cópia”.");
   }
+}
+
+/** Cópia de segurança: compartilha (celular) ou baixa o dados.db. */
+export async function fazerCopia() {
+  if (podeCompartilhar()) await compartilharDb();
+  else baixarDb();
 }
 
 async function abrirDb(input) {
@@ -89,6 +105,7 @@ async function abrirDb(input) {
   if (n && !confirm(`Isso SUBSTITUI os ${n} lançamentos deste aparelho pelos do arquivo “${arq.name}”. Continuar?\n\nDica: antes, use “Baixar cópia” se quiser guardar os atuais.`)) return;
   try {
     db.abrirArquivo(bytes);
+    registrarCopia();      // a base veio de um arquivo que existe fora do aparelho
     toast(`Base aberta: ${db.registros().length} lançamentos.`);
   } catch (e) {
     alert(e.message);

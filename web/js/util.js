@@ -14,8 +14,23 @@ export function fmtValor(v) {
 }
 
 export function corValor(v) {
-  return Number(v) < 0 ? "neg" : "pos";
+  v = Number(v) || 0;
+  return v < 0 ? "neg" : v > 0 ? "pos" : "zero";
 }
+
+/** Número sem "R$" (tabelas largas no celular): -1234.5 → "-1.234,50". */
+export function fmtNumero(v) {
+  v = Number(v) || 0;
+  return (v < 0 ? "-" : "") + fmtNum.format(Math.abs(v));
+}
+
+/** 12.345 → "12,35%". */
+export function fmtPct(v, casas = 2) {
+  return (Number(v) || 0).toFixed(casas).replace(".", ",") + "%";
+}
+
+export const MESES_CURTOS = ["", "Jan", "Fev", "Mar", "Abr", "Mai", "Jun",
+  "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 
 /** Texto → número, aceitando "1.234,56", "1,234.56", "R$ 10,5", "-3". */
 export function parseValor(raw) {
@@ -132,4 +147,25 @@ export function diasAteHoje(p) {
 export function rotuloMes(chave) {
   const n = parseInt(chave, 10);
   return Number.isFinite(n) && NOMES_MESES[n] ? `${n} – ${NOMES_MESES[n]}` : String(chave);
+}
+
+/** "aaaa-mm-dd" (campo de data) → número aaaammdd, para comparar com reg._dia. */
+export function isoParaDia(iso) {
+  const r = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return r ? +r[1] * 10000 + +r[2] * 100 + +r[3] : null;
+}
+
+export function hojeIso() {
+  const n = new Date();
+  return `${n.getFullYear()}-${z(n.getMonth() + 1)}-${z(n.getDate())}`;
+}
+
+/**
+ * Filtra pelo período (De/Até, inclusive), como o "Filtrar por período" do
+ * desktop. Lançamentos sem data reconhecível ficam de fora.
+ */
+export function filtrarPeriodo(regs, per) {
+  if (!per || !per.ligado) return regs;
+  const de = isoParaDia(per.de), ate = isoParaDia(per.ate);
+  return regs.filter((r) => r._dia != null && (de == null || r._dia >= de) && (ate == null || r._dia <= ate));
 }

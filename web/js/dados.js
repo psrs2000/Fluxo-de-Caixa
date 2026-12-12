@@ -6,11 +6,11 @@ import {
   semAcento, esc, agoraPartes, paraCampos, diasAteHoje,
 } from "./util.js";
 import { toast, preencherSelect, lerConfig, gravarConfig } from "./ui.js";
+import { config } from "./config.js";
 
 const PASSO = 100;              // lançamentos mostrados por vez
 const NOVA = "__nova__";
 const DIAS_SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
-const AVISO_PASSADO = 400;       // dias (igual ao padrão do desktop)
 
 let limite = PASSO;
 let editandoId = null;
@@ -204,9 +204,11 @@ function lerForm() {
   const [h, mi] = ($("f-hora").value || "00:00").split(":").map(Number);
   if (!a || !m || !d) { alert("Informe a data."); return null; }
   const p = { a, m, d, h: h || 0, mi: mi || 0, s: 0 };
-  const dias = diasAteHoje(p);
-  if (dias > AVISO_PASSADO && !confirm(`A data ${montarData({ ...p, h: 0, mi: 0 })} está a ${dias} dias no passado. Tem certeza?`)) return null;
-  if (dias < 0 && !confirm(`A data ${montarData({ ...p, h: 0, mi: 0 })} está no futuro. Tem certeza?`)) return null;
+  // aviso de data longe de hoje (Configurações), como no desktop
+  const dias = diasAteHoje(p), { avisoPassado, avisoFuturo } = config();
+  const aviso = -dias > avisoFuturo ? `${-dias} dia(s) no futuro`
+    : dias > avisoPassado ? `${dias} dia(s) no passado` : null;
+  if (aviso && !confirm(`A data ${montarData({ ...p, h: 0, mi: 0 })} está a ${aviso} de hoje.\n\nTem certeza que está correta?`)) return null;
   const limpo = (s) => (s.value === NOVA ? "" : s.value);
   return {
     // sempre com hora, como o "Hoje" do desktop (hh:mm)

@@ -99,7 +99,13 @@ export function registros() {
     cache = consulta(
       "SELECT id, Data, Mes, Ano, Categoria, Sub_Categoria, Transacao, Descricao, Valor " +
       "FROM registros WHERE Ano IS NULL OR Ano != 1900");
-    for (const r of cache) r.Valor = Number(r.Valor) || 0;
+    for (const r of cache) {
+      r.Valor = Number(r.Valor) || 0;
+      // dia como número (aaaammdd) e data/hora em ms — para filtros de período e médias
+      const p = parseData(r.Data);
+      r._dia = p ? p.a * 10000 + p.m * 100 + p.d : null;
+      r._ts = p ? Date.UTC(p.a, p.m - 1, p.d, p.h, p.mi, p.s) : null;
+    }
   }
   return cache;
 }
@@ -208,6 +214,100 @@ export function cadastrar(tipo, nome, categoria = "") {
   else { const [, cid] = r.categoria(categoria); final = r.subcategoria(nome, cid); }
   mudou();
   return final;
+}
+
+// ── aba Categorias (mesmas regras do desktop) ────────────────────────────
+const TABELA = { categoria: "categorias", subcategoria: "subcategorias", transacao: "transacoes" };
+const NOME_TIPO = { categoria: "uma categoria", subcategoria: "uma sub-categoria", transacao: "uma transação" };
+const minusc = (s) => String(s).trim().toLocaleLowerCase("pt-BR");
+
+/** Cadastros com a quantidade de lançamentos que usam cada um. */
+export function cadastros() {
+  const uso = (sql) => new Map(consulta(sql).map((r) => [r.k, r.q]));
+  const usoCat = uso("SELECT Categoria AS k, COUNT(*) AS q FROM registros GROUP BY Categoria");
+  const usoSub = uso("SELECT Categoria || char(31) || Sub_Categoria AS k, COUNT(*) AS q FROM registros GROUP BY Categoria, Sub_Categoria");
+  const usoTran = uso("SELECT Transacao AS k, COUNT(*) AS q FROM registros GROUP BY Transacao");
+  const cats = consulta("SELECT id, nome FROM categorias ORDER BY nome COLLATE NOCASE")
+    .map((c) => ({ ...c, uso: usoCat.get(c.nome) || 0, subs: [] }));
+  const porId = new Map(cats.map((c) => [c.id, c]));
+  for (const sc of consulta("SELECT id, nome, categoria_id FROM subcategorias ORDER BY nome COLLATE NOCASE")) {
+    const c = porId.get(sc.categoria_id);
+    if (c) c.subs.push({ id: sc.id, nome: sc.nome, uso: usoSub.get(c.nome + "\u001f" + sc.nome) || 0 });
+  }
+  const trans = consulta("SELECT id, nome FROM transacoes ORDER BY nome COLLATE NOCASE")
+    .map((t) => ({ ...t, uso: usoTran.get(t.nome) || 0 }));
+  return { cats, trans };
+}
+
+/** Já existe outro item com esse nome (sem diferenciar maiúsculas)? */
+function nomeEmUso(tipo, nome, categoriaId, exceto = null) {
+  const linhas = tipo === "subcategoria"
+    ? consulta("SELECT id, nome FROM subcategorias WHERE categoria_id = ?", [categoriaId])
+    : consulta(`SELECT id, nome FROM ${TABELA[tipo]}`);
+  return linhas.some((r) => r.id !== exceto && minusc(r.nome) === minusc(nome));
+}
+function erroDuplicado(tipo) {
+  return new Error(`Já existe ${NOME_TIPO[tipo]} com esse nome` +
+    (tipo === "subcategoria" ? " nesta categoria." : "."));
+}
+
+export function cadastroNovo(tipo, nome, categoriaId = null) {
+  nome = String(nome || "").trim();
+  if (!nome) return;
+  if (nomeEmUso(tipo, nome, categoriaId)) throw erroDuplicado(tipo);
+  if (tipo === "subcategoria") db.run("INSERT INTO subcategorias (nome, categoria_id) VALUES (?, ?)", [nome, categoriaId]);
+  else db.run(`INSERT INTO ${TABELA[tipo]} (nome) VALUES (?)`, [nome]);
+  mudou();
+}
+
+/** Renomeia e corrige os lançamentos que usam o nome antigo (igual ao desktop). */
+export function cadastroRenomear(tipo, id, novo) {
+  novo = String(novo || "").trim();
+  if (!novo) return 0;
+  const atual = consulta(`SELECT * FROM ${TABELA[tipo]} WHERE id = ?`, [id])[0];
+  if (!atual || atual.nome === novo) return 0;
+  if (nomeEmUso(tipo, novo, atual.categoria_id, id)) throw erroDuplicado(tipo);
+  db.run("BEGIN");
+  try {
+    db.run(`UPDATE ${TABELA[tipo]} SET nome = ? WHERE id = ?`, [novo, id]);
+    if (tipo === "categoria") {
+      db.run("UPDATE registros SET Categoria = ? WHERE Categoria = ?", [novo, atual.nome]);
+    } else if (tipo === "transacao") {
+      db.run("UPDATE registros SET Transacao = ? WHERE Transacao = ?", [novo, atual.nome]);
+    } else {
+      const cat = escalar("SELECT nome FROM categorias WHERE id = ?", [atual.categoria_id]);
+      db.run("UPDATE registros SET Sub_Categoria = ? WHERE Sub_Categoria = ? AND Categoria = ?", [novo, atual.nome, cat]);
+    }
+    const n = db.getRowsModified();
+    db.run("COMMIT");
+    mudou();
+    return n;
+  } catch (e) {
+    db.run("ROLLBACK");
+    throw e;
+  }
+}
+
+/** Exclui só se nenhum lançamento usa o item (e, na categoria, sem sub-categorias). */
+export function cadastroExcluir(tipo, id) {
+  const atual = consulta(`SELECT * FROM ${TABELA[tipo]} WHERE id = ?`, [id])[0];
+  if (!atual) return;
+  let nUso;
+  if (tipo === "categoria") {
+    nUso = escalar("SELECT COUNT(*) FROM registros WHERE Categoria = ?", [atual.nome]);
+    if (nUso) throw new Error(`Não é possível excluir: ${nUso} lançamento(s) usam esta categoria.`);
+    const nSub = escalar("SELECT COUNT(*) FROM subcategorias WHERE categoria_id = ?", [id]);
+    if (nSub) throw new Error(`Não é possível excluir: existem ${nSub} sub-categoria(s) nesta categoria. Exclua-as primeiro.`);
+  } else if (tipo === "transacao") {
+    nUso = escalar("SELECT COUNT(*) FROM registros WHERE Transacao = ?", [atual.nome]);
+    if (nUso) throw new Error(`Não é possível excluir: ${nUso} lançamento(s) usam esta transação.`);
+  } else {
+    const cat = escalar("SELECT nome FROM categorias WHERE id = ?", [atual.categoria_id]);
+    nUso = escalar("SELECT COUNT(*) FROM registros WHERE Sub_Categoria = ? AND Categoria = ?", [atual.nome, cat]);
+    if (nUso) throw new Error(`Não é possível excluir: ${nUso} lançamento(s) usam esta sub-categoria.`);
+  }
+  db.run(`DELETE FROM ${TABELA[tipo]} WHERE id = ?`, [id]);
+  mudou();
 }
 
 /**
