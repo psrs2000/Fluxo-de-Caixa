@@ -21,7 +21,7 @@ import { ErroEntrar, ErroRede, ErroConflito, ErroNaoAchado, ErroJaExiste } from 
 
 // "ID do cliente" do cadastro do app no Google Cloud (é público, não é senha).
 // Vazio = sincronização com o Google Drive indisponível nesta versão.
-export const CLIENT_ID = "";
+export const CLIENT_ID = "729897831197-flae2t8fa27irs5uv6m0s4mn8s1iqahk.apps.googleusercontent.com";
 const AUTORIZAR = "https://accounts.google.com/o/oauth2/v2/auth";
 const ESCOPO = "https://www.googleapis.com/auth/drive.file";
 const API = "https://www.googleapis.com/drive/v3";
