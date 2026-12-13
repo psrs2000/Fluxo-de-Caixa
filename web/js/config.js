@@ -6,7 +6,7 @@ import { lerConfig, gravarConfig, ultimaCopia } from "./ui.js";
 import { fazerCopia } from "./arquivo.js";
 import { temSenha, definirSenha, removerSenha } from "./senha.js";
 
-export const VERSAO_APP = "0.3.1";
+export const VERSAO_APP = "0.4";
 const PADRAO = { avisoPassado: 400, avisoFuturo: 0, lembreteDias: 7 };
 const DIA = 86400000;
 const $ = (id) => document.getElementById(id);
@@ -35,7 +35,7 @@ export function iniciarConfig() {
   }
   $("s-copiar").onclick = fazerCopia;
   ligarSenha();
-  $("s-versao").textContent = `Fluxo de Caixa — versão web ${VERSAO_APP} (protótipo).`;
+  $("s-versao").textContent = `Fluxo de Caixa — versão web ${VERSAO_APP}.`;
   document.addEventListener("copia-feita", verificarLembrete);
   db.aoMudar(verificarLembrete);
   verificarLembrete();

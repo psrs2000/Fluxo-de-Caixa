@@ -43,7 +43,6 @@ input:focus, select:focus { outline: 2px solid var(--azul); outline-offset: -1px
   padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
 }
 .topo h1 { font-size: 18px; margin: 0; font-weight: 600; }
-.selo { font-size: 11px; background: rgba(255, 255, 255, .22); padding: 2px 8px; border-radius: 10px; }
 .carregando { padding: 48px 16px; text-align: center; color: var(--suave); }
 
 nav.abas {
@@ -429,3 +428,8 @@ body.travado main, body.travado nav.abas, body.travado #toast { visibility: hidd
 .bloco .linha-botoes { margin: 10px 0 4px; }
 #b-controles .chk { margin: 6px 0; font-weight: 600; }
 .bloco .campo, .bloco .linha-botoes { max-width: 440px; }
+
+/* faixa "instale no iPhone" (lá não existe botão de instalar) */
+.faixa-ios { background: #e3f2fd; border-color: #90caf9; }
+.faixa-ios .ico-comp { vertical-align: -3px; color: var(--azul); }
+.faixa-obs { font-size: 13px; color: #455a64; }

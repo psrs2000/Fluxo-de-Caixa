@@ -29,17 +29,55 @@ export function iniciarArquivo() {
     toast("App instalado: procure o ícone “Fluxo de Caixa”.");
   });
   estadoInstalacao();
+  faixaIphone();
+  db.aoMudar(faixaIphone);
   // o botão "Compartilhar" só aparece onde o aparelho permite enviar arquivos
   $("a-compartilhar").hidden = !podeCompartilhar();
   db.aoMudar(desenharResumo);
   desenharResumo();
 }
 
+const instalado = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+
 function estadoInstalacao() {
-  const instalado = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-  $("a-instalado").hidden = !instalado;
-  $("a-como-instalar").hidden = instalado;
-  $("a-instalar").hidden = instalado || !window.conviteInstalar;
+  const jaInstalado = instalado();
+  $("a-instalado").hidden = !jaInstalado;
+  $("a-como-instalar").hidden = jaInstalado;
+  $("a-instalar").hidden = jaInstalado || !window.conviteInstalar;
+}
+
+// ── iPhone/iPad: lá nenhum site pode mostrar "Instalar", então uma faixa ensina o caminho ──
+const ICONE_COMPARTILHAR = `<svg class="ico-comp" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+  <path d="M12 3v12M8 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M8 10H6a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+
+function aparelhoApple() {
+  const ua = navigator.userAgent;
+  if (/iPad/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) return "iPad";
+  return /iPhone|iPod/.test(ua) ? "iPhone" : null;
+}
+
+function faixaIphone() {
+  const el = $("d-ios"), aparelho = aparelhoApple();
+  let adiado = 0;
+  try { adiado = Number(localStorage.getItem("fluxo.iosAdiado")) || 0; } catch (_) { /* ignora */ }
+  const mostrar = !!aparelho && !instalado() && Date.now() > adiado;
+  el.hidden = !mostrar;
+  if (!mostrar) return;
+  el.innerHTML = `<span><b>📲 Instale o app no ${aparelho}:</b> toque em <b>Compartilhar</b> ${ICONE_COMPARTILHAR}
+      (na barra do Safari ou dentro do menu ⋯) e escolha <b>Adicionar à Tela de Início</b>.
+      Instalado, ele abre como aplicativo, funciona sem internet e o ${aparelho} não apaga os dados.</span>` +
+    (db.registros().length ? `<span class="faixa-obs">Os dados do app instalado ficam separados dos do Safari:
+      antes, leve os lançamentos com Arquivo → <b>Compartilhar dados.db</b> (ou Baixar cópia) e, no app
+      instalado, use <b>Abrir dados.db</b>.</span>` : "") +
+    `<button type="button" data-acao="depois">Depois</button>
+     <button type="button" data-acao="nunca">Não mostrar mais</button>`;
+  const adiar = (ms) => {
+    try { localStorage.setItem("fluxo.iosAdiado", String(Date.now() + ms)); } catch (_) { /* ignora */ }
+    el.hidden = true;
+  };
+  el.querySelector('[data-acao="depois"]').onclick = () => adiar(7 * 86400000);
+  el.querySelector('[data-acao="nunca"]').onclick = () => adiar(100 * 365 * 86400000);
 }
 
 async function desenharResumo() {
