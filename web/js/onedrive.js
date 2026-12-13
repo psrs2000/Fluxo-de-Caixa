@@ -4,6 +4,8 @@
 // a Microsoft limita a 24 horas a renovação automática nesse tipo de app,
 // depois disso ela pede para entrar de novo (normalmente sem digitar nada).
 
+import { ErroEntrar, ErroRede, ErroConflito, ErroNaoAchado, ErroJaExiste } from "./nuvem-erros.js";
+
 // "ID do aplicativo (cliente)" do cadastro do app no Microsoft Entra.
 // Vazio = sincronização com o OneDrive indisponível nesta versão.
 export const CLIENT_ID = "";
@@ -15,24 +17,12 @@ const CHAVE_LOGIN = "fluxo.onedrive.login";  // login em andamento (ida e volta 
 const LIMITE_SIMPLES = 4 * 1024 * 1024;      // acima disso, envio em partes
 const PEDACO = 10 * 320 * 1024;              // múltiplo de 320 KiB, como o Graph pede
 
+export const id = "onedrive";
 export const nome = "OneDrive";
+export const contaNome = "conta Microsoft";
+export const navegaPastas = true;        // dá para abrir as pastas do OneDrive e achar o arquivo
 export const configurado = () => !!CLIENT_ID;
-
-export class ErroEntrar extends Error {
-  constructor(msg = "É preciso entrar de novo na conta Microsoft.") { super(msg); }
-}
-export class ErroRede extends Error {
-  constructor(msg = "Sem conexão com o OneDrive.") { super(msg); }
-}
-export class ErroConflito extends Error {
-  constructor() { super("O arquivo mudou no OneDrive."); }
-}
-export class ErroNaoAchado extends Error {
-  constructor() { super("O arquivo não foi encontrado no OneDrive (foi apagado?)."); }
-}
-export class ErroJaExiste extends Error {
-  constructor() { super("Já existe um arquivo com esse nome nesta pasta."); }
-}
+export const precisaRenovar = () => false; // a renovação é automática (até 24 h)
 
 // ── tokens ──────────────────────────────────────────────────────────────
 function lerTokens() {
@@ -93,13 +83,11 @@ export async function entrar(intencao = "conectar") {
 export async function concluirLogin() {
   const h = new URLSearchParams(location.hash.replace(/^#/, ""));
   if (!h.has("code") && !h.has("error")) return null;
-  history.replaceState(null, "", location.pathname + location.search);   // limpa o endereço
   let pedido = null;
   try { pedido = JSON.parse(localStorage.getItem(CHAVE_LOGIN)); } catch (_) { /* ignora */ }
+  if (!pedido || h.get("state") !== pedido.estado) return null;          // não é um login deste provedor
+  history.replaceState(null, "", location.pathname + location.search);   // limpa o endereço
   localStorage.removeItem(CHAVE_LOGIN);
-  if (!pedido || h.get("state") !== pedido.estado) {
-    return { intencao: null, erro: "O retorno do login não confere. Tente entrar de novo." };
-  }
   if (h.has("error")) {
     const cancelou = h.get("error") === "access_denied";
     return { intencao: pedido.intencao, cancelou, erro: cancelou ? "Login cancelado." : (h.get("error_description") || h.get("error")) };
@@ -129,7 +117,7 @@ async function pedirToken(params) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.access_token) {
     if (r.status >= 500) throw new ErroRede("O login da Microsoft não respondeu. Tente daqui a pouco.");
-    throw new ErroEntrar();
+    throw new ErroEntrar("A Microsoft pede para você entrar de novo na sua conta.");
   }
   const antes = lerTokens() || {};
   gravarTokens({
@@ -171,7 +159,7 @@ async function chamar(caminho, op = {}, tentativa = 0) {
     esquecerAcesso();
     return chamar(caminho, op, 1);
   }
-  if (r.status === 401) throw new ErroEntrar();
+  if (r.status === 401) throw new ErroEntrar("A Microsoft pede para você entrar de novo na sua conta.");
   if (r.status === 429 || r.status >= 500) throw new ErroRede("O OneDrive está ocupado; tento de novo daqui a pouco.");
   return r;
 }
@@ -183,11 +171,21 @@ async function erroGraph(r) {
   return new Error(`O OneDrive recusou o pedido: ${msg}`);
 }
 
+/** "OneDrive › Documentos › Fluxo de Caixa", a partir do caminho que o Graph informa. */
+function caminhoDe(x) {
+  const p = x.parentReference && x.parentReference.path;
+  if (typeof p !== "string") return undefined;
+  try {
+    return ["OneDrive", ...decodeURIComponent(p.replace(/^\/drive\/root:?/, "")).split("/").filter(Boolean)].join(" › ");
+  } catch (_) {
+    return undefined;
+  }
+}
+
 const item = (x) => ({
   id: x.id, nome: x.name, pasta: !!x.folder, tamanho: x.size || 0,
-  modificado: x.lastModifiedDateTime || "", eTag: x.eTag || "", cTag: x.cTag || "",
-  download: x["@microsoft.graph.downloadUrl"] || "",
-  caminho: (x.parentReference && x.parentReference.path || "").replace(/^\/drive\/root:?/, ""),
+  modificado: x.lastModifiedDateTime || "", versao: x.eTag || "", cTag: x.cTag || "",
+  download: x["@microsoft.graph.downloadUrl"] || "", caminho: caminhoDe(x),
 });
 
 /** Pastas e arquivos de uma pasta (null = a raiz do OneDrive). */
@@ -227,10 +225,11 @@ export async function baixar(m) {
 }
 
 /**
- * Grava a versão nova por cima do arquivo — só se ele ainda for a versão
- * `eTag`; se alguém mudou o arquivo no meio-tempo, dá ErroConflito.
+ * Grava a versão nova por cima do arquivo — só se ele ainda for a versão `m`
+ * (o OneDrive confere pelo eTag); se alguém mudou o arquivo, dá ErroConflito.
  */
-export async function enviar(id, bytes, eTag) {
+export async function enviar(id, bytes, m) {
+  const eTag = m.versao;
   const alvo = `/me/drive/items/${encodeURIComponent(id)}`;
   if (bytes.length <= LIMITE_SIMPLES) {
     const r = await chamar(`${alvo}/content`, {
@@ -260,7 +259,7 @@ export async function criar(pastaId, nomeArquivo, bytes) {
     const r = await chamar(`${alvo}/content?@microsoft.graph.conflictBehavior=fail`, {
       method: "PUT", body: bytes, headers: { "Content-Type": "application/octet-stream" },
     });
-    if (r.status === 409) throw new ErroJaExiste();
+    if (r.status === 409) throw new ErroJaExiste(`Já existe um ${nomeArquivo} nesta pasta.`);
     if (!r.ok) throw await erroGraph(r);
     return item(await r.json());
   }
@@ -268,7 +267,7 @@ export async function criar(pastaId, nomeArquivo, bytes) {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "fail" } }),
   });
-  if (r.status === 409) throw new ErroJaExiste();
+  if (r.status === 409) throw new ErroJaExiste(`Já existe um ${nomeArquivo} nesta pasta.`);
   if (!r.ok) throw await erroGraph(r);
   return enviarEmPartes((await r.json()).uploadUrl, bytes);
 }

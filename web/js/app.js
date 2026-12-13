@@ -10,7 +10,7 @@ import { iniciarArquivo } from "./arquivo.js";
 import { iniciarConfig } from "./config.js";
 import { iniciarSenha, pedirSenha } from "./senha.js";
 import { iniciarBackup } from "./backup.js";
-import { voltaDoLogin, iniciarNuvem, comecarNuvem } from "./nuvem.js";
+import { voltaDoLogin, renovarNaAbertura, iniciarNuvem, comecarNuvem } from "./nuvem.js";
 import { toast, lerConfig, gravarConfig } from "./ui.js";
 
 const ABAS = ["dados", "pivot", "dash", "medias", "mais", "cat", "arquivo", "config"];
@@ -34,7 +34,9 @@ function mostrarAba(nome) {
 async function iniciar() {
   let retornoLogin = null;
   try {
-    retornoLogin = await voltaDoLogin();   // voltando do login da Microsoft?
+    retornoLogin = await voltaDoLogin();   // voltando do login (Google / Microsoft)?
+    // o acesso ao Google Drive vence em 1 hora: se venceu, vai renová-lo e volta já
+    if (!retornoLogin && renovarNaAbertura()) return;
     await db.iniciar();
     iniciarDados();
     iniciarPivot();

@@ -1,39 +1,54 @@
 // Sincronização com a nuvem: o MESMO dados.db no computador e no celular.
 //
-// O arquivo fica no OneDrive da pessoa. O programa do computador grava nele
-// pela pasta do OneDrive (o próprio Windows leva cada alteração para a
-// nuvem); aqui, cada alteração é enviada na hora, direto para a nuvem. Ao
-// abrir o app, ao voltar para ele e de tempos em tempos, ele confere se o
-// arquivo mudou lá e traz a versão nova.
+// O arquivo fica no Google Drive ou no OneDrive da pessoa. O programa do
+// computador grava nele pela pasta da nuvem (o próprio app da nuvem leva
+// cada alteração para lá); aqui, cada alteração é enviada na hora, direto
+// para a nuvem. Ao abrir o app, ao voltar para ele e de tempos em tempos,
+// ele confere se o arquivo mudou lá e traz a versão nova.
 //
 // Se os dois lados mudaram (ex.: celular sem internet), as alterações daqui
 // são aplicadas por cima da versão da nuvem (js/juntar.js). Para isso fica
 // guardada a "base": a última versão que este aparelho e a nuvem tinham em
-// comum. O envio é condicional: se o arquivo mudou no meio-tempo, a nuvem
-// recusa e o app junta de novo — nunca grava por cima do que veio de lá.
+// comum. Antes de gravar, o app confere se o arquivo ainda é a versão que
+// ele juntou; se mudou no meio-tempo, junta de novo — nunca grava por cima
+// do que veio de lá. (No Google Drive, que não tem essa conferência na
+// própria gravação, o app olha o histórico de versões logo depois: se outra
+// gravação entrou bem no meio, ele a junta também.)
 
 import * as db from "./db.js";
-import * as od from "./onedrive.js";
+import * as gdrive from "./gdrive.js";
+import * as onedrive from "./onedrive.js";
+import { ErroEntrar, ErroRede, ErroConflito, ErroNaoAchado, ErroJaExiste } from "./nuvem-erros.js";
 import { juntar, acrescentarFaltantes, ehBancoFluxo, iguais, contarLancamentos } from "./juntar.js";
 import { lerConfig, gravarConfig, toast, registrarCopia } from "./ui.js";
 import { esc } from "./util.js";
 
-const CHAVE = "fluxo.nuvem", OBJ_BASE = "nuvem-base";
+const PROVEDORES = [gdrive, onedrive];
+const CHAVE = "fluxo.nuvem", OBJ_BASE = "nuvem-base", OBJ_V0 = "nuvem-v0";
 const ESPERA_ENVIO = 1500;   // alterações seguidas vão num envio só
 const INTERVALO = 45000;     // com o app na tela, confere a nuvem a cada 45 s
 const $ = (id) => document.getElementById(id);
 
-const PADRAO = { arquivo: null, eTag: "", cTag: "", pendente: false, ultimo: 0, entrar: false };
+// intruso = versão da nuvem que ficou por baixo de um envio nosso (Google Drive) e falta juntar
+const PADRAO = { provedor: "", arquivo: null, versao: "", cTag: "", pendente: false, ultimo: 0, entrar: false, intruso: "" };
 const estado = () => lerConfig(CHAVE, PADRAO);
 function gravar(m) {
   gravarConfig(CHAVE, { ...estado(), ...m });
   desenhar();
 }
 
-/** Sincronização ligada: conectado e com o arquivo escolhido. */
-export const ativo = () => od.configurado() && od.conectado() && !!estado().arquivo;
+const configurados = () => PROVEDORES.filter((p) => p.configurado());
+/** A nuvem escolhida (null se nenhuma). */
+const prov = () => configurados().find((p) => p.id === estado().provedor) || null;
+const nomeDe = (p) => (p ? p.nome : "nuvem");
 
-const lerBase = async () => { try { return (await db.lerObjeto(OBJ_BASE)) || null; } catch (_) { return null; } };
+/** Sincronização ligada: conectado e com o arquivo escolhido. */
+export const ativo = () => { const p = prov(); return !!p && p.conectado() && !!estado().arquivo; };
+/** Nome da nuvem em uso ("Google Drive", "OneDrive"), para os avisos das outras telas. */
+export const nomeNuvem = () => nomeDe(prov());
+
+const lerObj = async (k) => { try { return (await db.lerObjeto(k)) || null; } catch (_) { return null; } };
+const lerBase = () => lerObj(OBJ_BASE);
 const gravarBase = (bytes) => db.guardarObjeto(OBJ_BASE, bytes);
 
 // situação na tela: ok | enviando | offline | entrar | erro
@@ -68,33 +83,35 @@ export function sincronizar() {
 }
 
 async function umaRodada() {
-  const SQL = db.motor();
+  const SQL = db.motor(), p = prov();
   for (let tentativa = 0; tentativa < 5; tentativa++) {
+    await recuperarAtropelo(SQL, p);
     const e = estado();
     const base = await lerBase();
-    const m = await od.meta(e.arquivo.id);
+    const m = await p.meta(e.arquivo.id);
     const g0 = geracao;
-    let remoto = null;
+    let remoto = null, naNuvem = base;                   // naNuvem: o conteúdo que está lá agora
     if (m.cTag !== e.cTag || !base) {
-      remoto = await od.baixar(m);
+      remoto = await p.baixar(m);
       if (!ehBancoFluxo(SQL, remoto)) {
-        throw new Error("O arquivo no OneDrive não é mais um banco do Fluxo de Caixa (dados.db).");
+        throw new Error(`O arquivo no ${p.nome} não é mais um banco do Fluxo de Caixa (dados.db).`);
       }
+      naNuvem = remoto;
       if (iguais(base, remoto)) remoto = null;          // só a "etiqueta" da versão mudou
     }
     if (geracao !== g0) continue;                        // mexeram aqui durante o download: recomeça
     atualizarCaminho(m);
     const pendente = estado().pendente;
     if (!remoto && !pendente) {                          // nada mudou, nem aqui nem lá
-      gravar({ eTag: m.eTag, cTag: m.cTag, ultimo: Date.now() });
+      gravar({ versao: m.versao, cTag: m.cTag, ultimo: Date.now() });
       return;
     }
     if (remoto && !pendente) {                           // só lá mudou: traz
       const antes = db.registros().length;
       db.abrirArquivo(remoto, "nuvem");
       await gravarBase(remoto);
-      gravar({ eTag: m.eTag, cTag: m.cTag, ultimo: Date.now() });
-      avisarRecebido(antes);
+      gravar({ versao: m.versao, cTag: m.cTag, ultimo: Date.now() });
+      avisarRecebido(p, antes);
       return;
     }
     // há alterações daqui; se lá também mudou, junta as daqui por cima
@@ -106,46 +123,76 @@ async function umaRodada() {
     }
     let novo;
     try {
-      novo = await od.enviar(e.arquivo.id, envio, m.eTag);
+      novo = await p.enviar(e.arquivo.id, envio, m);
     } catch (err) {
-      if (err instanceof od.ErroConflito) continue;     // mudou lá no meio-tempo: junta de novo
+      if (err instanceof ErroConflito) continue;        // mudou lá no meio-tempo: junta de novo
       throw err;
     }
     await gravarBase(envio);
+    if (novo.intruso) {
+      // outra gravação entrou bem no meio do envio: ela é juntada na próxima rodada
+      await db.guardarObjeto(OBJ_V0, naNuvem);
+      gravar({ intruso: novo.intruso });
+      deNovo = true;
+    }
     const antes = db.registros().length;
     if (geracao === g0) {
       if (envio !== local) db.abrirArquivo(envio, "nuvem");
-      gravar({ pendente: false, eTag: novo.eTag, cTag: novo.cTag, ultimo: Date.now() });
+      gravar({ pendente: false, versao: novo.versao, cTag: novo.cTag, ultimo: Date.now() });
     } else {
       // houve alteração aqui durante o envio: ela fica pendente, por cima do que foi enviado
       if (envio !== local) db.abrirArquivo(juntar(SQL, local, db.exportarBytes(), envio).bytes, "nuvem");
-      gravar({ eTag: novo.eTag, cTag: novo.cTag, ultimo: Date.now() });
+      gravar({ versao: novo.versao, cTag: novo.cTag, ultimo: Date.now() });
       deNovo = true;
     }
-    if (remoto) avisarRecebido(antes, r && r.conflitos);
+    if (remoto) avisarRecebido(p, antes, r && r.conflitos);
     return;
   }
-  throw new od.ErroRede("O arquivo no OneDrive está mudando sem parar; tento de novo daqui a pouco.");
+  throw new ErroRede(`O arquivo no ${p.nome} está mudando sem parar; tento de novo daqui a pouco.`);
 }
 
-function avisarRecebido(antes, conflitos = 0) {
+/**
+ * Um envio nosso cobriu uma versão gravada por outro aparelho no mesmo
+ * instante: junta o que aquela versão tinha de novo (em relação à que
+ * estava lá antes, "v0") com os dados daqui, e marca para enviar.
+ */
+async function recuperarAtropelo(SQL, p) {
+  const e = estado();
+  if (!e.intruso) return;
+  const x = await p.baixarRevisao(e.arquivo.id, e.intruso);   // sem internet: tenta depois
+  const v0 = await lerObj(OBJ_V0);
+  if (x && v0 && ehBancoFluxo(SQL, x)) {
+    const antes = db.registros().length;
+    const r = juntar(SQL, v0, db.exportarBytes(), x);
+    db.abrirArquivo(r.bytes, "nuvem");
+    gravar({ intruso: "", pendente: true });
+    avisarRecebido(p, antes, r.conflitos);
+  } else {
+    gravar({ intruso: "" });
+  }
+  try { await db.apagarObjeto(OBJ_V0); } catch (_) { /* ignora */ }
+}
+
+function avisarRecebido(p, antes, conflitos = 0) {
   const dif = db.registros().length - antes;
-  let msg = dif > 0 ? `${dif} lançamento${dif > 1 ? "s" : ""} novo${dif > 1 ? "s" : ""} vindo${dif > 1 ? "s" : ""} do OneDrive.`
-    : "Dados atualizados com o que mudou no OneDrive.";
+  let msg = dif > 0 ? `${dif} lançamento${dif > 1 ? "s" : ""} novo${dif > 1 ? "s" : ""} vindo${dif > 1 ? "s" : ""} do ${p.nome}.`
+    : `Dados atualizados com o que mudou no ${p.nome}.`;
   if (conflitos) msg += " Alguns itens foram alterados aqui e no outro aparelho ao mesmo tempo: ficou a alteração feita aqui.";
   toast(msg, null, conflitos ? 8000 : 4000);
 }
 
 function tratarErro(e) {
-  if (e instanceof od.ErroEntrar) {
-    gravar({ entrar: true });
-    situacao("entrar", "A Microsoft pede para você entrar de novo na sua conta.");
-  } else if (e instanceof od.ErroRede) {
+  const p = prov();
+  if (e instanceof ErroEntrar) {
+    // "renovável": só o acesso de 1 hora venceu; ao abrir/voltar ao app ele é renovado sozinho
+    if (!e.renovavel) gravar({ entrar: true });
+    situacao("entrar", e.message);
+  } else if (e instanceof ErroRede) {
     situacao("offline", e.message);
     clearTimeout(timerTentar);
     timerTentar = setTimeout(sincronizar, 30000);
-  } else if (e instanceof od.ErroNaoAchado) {
-    situacao("erro", "O dados.db não foi encontrado no OneDrive (foi apagado?). Escolha o arquivo de novo.");
+  } else if (e instanceof ErroNaoAchado) {
+    situacao("erro", `O dados.db não foi encontrado no ${nomeDe(p)} (foi apagado?). Escolha o arquivo de novo.`);
   } else {
     console.error(e);
     situacao("erro", e.message || String(e));
@@ -159,15 +206,27 @@ function situacao(tipo, msg = "") {
 
 // ── escolher o arquivo (e a primeira vez) ───────────────────────────────
 let trilha = [];          // pastas abertas: [{id, nome}], a primeira é a raiz
+let mostrados = new Map(); // id → arquivo listado
 
 async function abrirSeletor() {
-  if (!od.conectado()) { await entrar("conectar"); return; }
+  const p = prov();
+  if (!p) return;
+  if (!p.conectado()) { await entrar("conectar"); return; }
   if (estado().pendente && ativo()) {
     await sincronizar();
-    if (estado().pendente && !confirm("Há alterações deste aparelho que ainda não foram para o OneDrive. " +
+    if (estado().pendente && !confirm(`Há alterações deste aparelho que ainda não foram para o ${p.nome}. ` +
       "Escolher outro arquivo mesmo assim? (Na próxima tela dá para juntá-las ao arquivo escolhido.)")) return;
   }
-  trilha = [{ id: null, nome: "OneDrive" }];
+  trilha = [{ id: null, nome: p.nome }];
+  $("nv-dica").innerHTML = p.navegaPastas
+    ? `Abra as pastas até achar o <b>dados.db</b> que o programa do computador usa
+       (o caminho aparece lá em <i>Configurações → Banco de Dados</i>).`
+    : `Aqui aparecem só os arquivos criados por este app: o Google não deixa o app ver o resto do seu Drive.
+       Na primeira vez, crie o <b>dados.db</b> aqui; depois, no computador, aponte o programa para ele
+       (ex.: <i>G:\\Meu Drive\\Fluxo de Caixa\\dados.db</i>).`;
+  $("nv-criar").textContent = p.navegaPastas
+    ? "➕ Criar um dados.db nesta pasta com os dados deste aparelho"
+    : `➕ Criar o dados.db no ${p.nome} (pasta “Fluxo de Caixa”) com os dados deste aparelho`;
   $("dlg-nv").showModal();
   await listarPasta();
 }
@@ -177,17 +236,19 @@ const quando = (iso) => (iso ? new Date(iso).toLocaleDateString("pt-BR") : "");
 const caminhoTexto = () => trilha.map((p) => p.nome).join(" › ");
 
 async function listarPasta() {
+  const p = prov();
   const atual = trilha[trilha.length - 1];
-  $("nv-trilha").innerHTML = trilha.map((p, i) => (i < trilha.length - 1
-    ? `<button type="button" data-nivel="${i}">${esc(p.nome)}</button>` : `<b>${esc(p.nome)}</b>`)).join(" › ");
+  $("nv-trilha").hidden = !p.navegaPastas;
+  $("nv-trilha").innerHTML = trilha.map((t, i) => (i < trilha.length - 1
+    ? `<button type="button" data-nivel="${i}">${esc(t.nome)}</button>` : `<b>${esc(t.nome)}</b>`)).join(" › ");
   $("nv-itens").innerHTML = `<li class="nv-info">Carregando…</li>`;
   $("nv-criar").disabled = true;
   let itens;
   try {
-    itens = await od.listar(atual.id);
+    itens = await p.listar(atual.id);
   } catch (e) {
-    if (e instanceof od.ErroEntrar) {
-      $("nv-itens").innerHTML = `<li class="nv-info">É preciso entrar de novo na conta Microsoft.
+    if (e instanceof ErroEntrar) {
+      $("nv-itens").innerHTML = `<li class="nv-info">É preciso entrar de novo na sua ${esc(p.contaNome)}.
         <button type="button" class="botao" data-entrar>Entrar</button></li>`;
     } else {
       $("nv-itens").innerHTML = `<li class="nv-info">${esc(e.message)}
@@ -197,26 +258,31 @@ async function listarPasta() {
   }
   const nome = (a, b) => a.nome.localeCompare(b.nome, "pt-BR", { sensitivity: "base" });
   const pastas = itens.filter((i) => i.pasta).sort(nome);
-  const bancos = itens.filter((i) => !i.pasta && /\.db$/i.test(i.nome)).sort(nome);
+  const bancos = itens.filter((i) => !i.pasta && /\.db$/i.test(i.nome))
+    .sort((a, b) => nome(a, b) || (a.caminho || "").localeCompare(b.caminho || ""));
   const outros = itens.length - pastas.length - bancos.length;
+  mostrados = new Map(bancos.map((i) => [i.id, i]));
+  const vazio = p.navegaPastas ? "Nenhuma pasta ou arquivo .db aqui."
+    : `Este app ainda não criou nenhum dados.db no seu ${esc(p.nome)}. Use o botão abaixo para criar.`;
   $("nv-itens").innerHTML =
     bancos.map((i) => `<li><button type="button" class="nv-arq" data-id="${esc(i.id)}">
-      <span aria-hidden="true">🗄️</span><b>${esc(i.nome)}</b><small>${tamanho(i.tamanho)} · ${quando(i.modificado)}</small></button></li>`).join("") +
+      <span aria-hidden="true">🗄️</span><b>${esc(i.nome)}</b><small>${tamanho(i.tamanho)} · ${quando(i.modificado)}${
+        !p.navegaPastas && i.caminho ? ` · ${esc(i.caminho)}` : ""}</small></button></li>`).join("") +
     pastas.map((i) => `<li><button type="button" class="nv-pasta" data-id="${esc(i.id)}" data-nome="${esc(i.nome)}">
       <span aria-hidden="true">📁</span><b>${esc(i.nome)}</b><span class="seta" aria-hidden="true">›</span></button></li>`).join("") +
-    (!bancos.length && !pastas.length ? `<li class="nv-info">Nenhuma pasta ou arquivo .db aqui.</li>` : "") +
-    (outros ? `<li class="nv-info"><small>${outros} outro${outros > 1 ? "s" : ""} arquivo${outros > 1 ? "s" : ""} (não .db) não aparece${outros > 1 ? "m" : ""}.</small></li>` : "");
+    (!bancos.length && !pastas.length ? `<li class="nv-info">${vazio}</li>` : "") +
+    (outros && p.navegaPastas ? `<li class="nv-info"><small>${outros} outro${outros > 1 ? "s" : ""} arquivo${outros > 1 ? "s" : ""} (não .db) não aparece${outros > 1 ? "m" : ""}.</small></li>` : "");
   $("nv-criar").disabled = false;
 }
 
 async function usarArquivo(id) {
-  const SQL = db.motor();
-  const caminho = caminhoTexto();
+  const SQL = db.motor(), p = prov();
+  const caminho = p.navegaPastas ? caminhoTexto() : ((mostrados.get(id) || {}).caminho || p.nome);
   $("nv-itens").innerHTML = `<li class="nv-info">Abrindo o arquivo…</li>`;
   let m, bytes;
   try {
-    m = await od.meta(id);
-    bytes = await od.baixar(m);
+    m = await p.meta(id);
+    bytes = await p.baixar(m);
   } catch (e) {
     alert(e.message);
     return listarPasta();
@@ -230,16 +296,16 @@ async function usarArquivo(id) {
   const junto = acrescentarFaltantes(SQL, bytes, local);
   let modo = "nuvem";
   if (junto.novos > 0) {
-    modo = await perguntarPrimeiraVez(junto.novos, contarLancamentos(SQL, bytes));
+    modo = await perguntarPrimeiraVez(p, junto.novos, contarLancamentos(SQL, bytes));
     if (!modo) return listarPasta();
   }
   const final = modo === "juntar" ? junto.bytes : bytes;
   let versao = m;
   if (modo === "juntar") {
     try {
-      versao = await od.enviar(m.id, final, m.eTag);
+      versao = await p.enviar(m.id, final, m);
     } catch (e) {
-      alert(e instanceof od.ErroConflito ? "O arquivo acabou de mudar no OneDrive. Escolha-o de novo." : e.message);
+      alert(e instanceof ErroConflito ? `O arquivo acabou de mudar no ${p.nome}. Escolha-o de novo.` : e.message);
       return listarPasta();
     }
   }
@@ -247,22 +313,29 @@ async function usarArquivo(id) {
   await gravarBase(final);
   gravar({
     arquivo: { id: m.id, nome: m.nome, caminho },
-    eTag: versao.eTag, cTag: versao.cTag, pendente: false, ultimo: Date.now(), entrar: false,
+    versao: versao.versao, cTag: versao.cTag, pendente: false, ultimo: Date.now(), entrar: false, intruso: "",
   });
+  if (versao.intruso) {             // (raríssimo) o computador gravou bem no meio do envio
+    await db.guardarObjeto(OBJ_V0, bytes);
+    gravar({ intruso: versao.intruso });
+  }
   $("dlg-nv").close();
   situacao("ok");
   registrarCopia();
   toast(modo === "juntar"
-    ? `Sincronização ligada. ${junto.novos} lançamento${junto.novos > 1 ? "s" : ""} deste aparelho ${junto.novos > 1 ? "foram acrescentados" : "foi acrescentado"} ao OneDrive.`
+    ? `Sincronização ligada. ${junto.novos} lançamento${junto.novos > 1 ? "s" : ""} deste aparelho ${junto.novos > 1 ? "foram acrescentados" : "foi acrescentado"} ao ${p.nome}.`
     : `Sincronização ligada: ${db.registros().length} lançamentos.`, null, 6000);
+  if (versao.intruso) sincronizar();
 }
 
-function perguntarPrimeiraVez(soAqui, naNuvem) {
+function perguntarPrimeiraVez(p, soAqui, naNuvem) {
   const dlg = $("dlg-nv1");
   const s = soAqui > 1;
+  $("nv1-titulo").textContent = `Juntar com o ${p.nome}?`;
   $("nv1-texto").innerHTML = `Este aparelho tem <b>${soAqui} lançamento${s ? "s" : ""}</b> que ${s ? "não estão" : "não está"}
-    no arquivo do OneDrive (que tem ${naNuvem}). O que fazer com ${s ? "eles" : "ele"}?`;
-  $("nv1-juntar-txt").textContent = `${s ? "Os" : "O"} ${soAqui} ${s ? "são acrescentados" : "é acrescentado"} ao arquivo do OneDrive.`;
+    no arquivo do ${esc(p.nome)} (que tem ${naNuvem}). O que fazer com ${s ? "eles" : "ele"}?`;
+  $("nv1-juntar-txt").textContent = `${s ? "Os" : "O"} ${soAqui} ${s ? "são acrescentados" : "é acrescentado"} ao arquivo do ${p.nome}.`;
+  $("nv1-nuvem-titulo").textContent = `Ficar só com os do ${p.nome}`;
   $("nv1-nuvem-txt").textContent = `${s ? "Os" : "O"} ${soAqui} ${s ? "são descartados" : "é descartado"} deste aparelho (bom se eram só testes).`;
   dlg.returnValue = "";
   dlg.showModal();
@@ -272,54 +345,88 @@ function perguntarPrimeiraVez(soAqui, naNuvem) {
 }
 
 async function criarArquivo() {
+  const p = prov();
   const pasta = trilha[trilha.length - 1];
   const n = db.registros().length;
-  if (!confirm(`Criar o arquivo “dados.db” na pasta “${pasta.nome}” com os ${n} lançamentos deste aparelho?`)) return;
+  const onde = p.navegaPastas ? `na pasta “${pasta.nome}”` : `no seu ${p.nome} (pasta “Fluxo de Caixa”)`;
+  if (!confirm(`Criar o arquivo “dados.db” ${onde} com os ${n} lançamentos deste aparelho?`)) return;
   const bytes = db.exportarBytes();
   let novo;
+  $("nv-criar").disabled = true;
   try {
-    novo = await od.criar(pasta.id, "dados.db", bytes);
+    novo = await p.criar(pasta.id, "dados.db", bytes);
   } catch (e) {
-    alert(e instanceof od.ErroJaExiste ? "Já existe um dados.db nesta pasta: toque nele para usá-lo." : e.message);
+    $("nv-criar").disabled = false;
+    alert(e instanceof ErroJaExiste ? `${e.message} Toque nele para usá-lo.` : e.message);
+    if (e instanceof ErroJaExiste) listarPasta();
     return;
   }
   await gravarBase(bytes);
   gravar({
-    arquivo: { id: novo.id, nome: novo.nome, caminho: caminhoTexto() },
-    eTag: novo.eTag, cTag: novo.cTag, pendente: false, ultimo: Date.now(), entrar: false,
+    arquivo: { id: novo.id, nome: novo.nome, caminho: novo.caminho || caminhoTexto() },
+    versao: novo.versao, cTag: novo.cTag, pendente: false, ultimo: Date.now(), entrar: false, intruso: "",
   });
   $("dlg-nv").close();
   situacao("ok");
   registrarCopia();
-  toast("Sincronização ligada: dados.db criado no OneDrive.", null, 6000);
+  toast(`Sincronização ligada: dados.db criado no ${p.nome}.`, null, 6000);
 }
 
 function atualizarCaminho(m) {
-  if (!m.caminho && m.caminho !== "") return;
-  let partes;
-  try { partes = decodeURIComponent(m.caminho).split("/").filter(Boolean); } catch (_) { return; }
-  const caminho = ["OneDrive", ...partes].join(" › ");
   const a = estado().arquivo;
-  if (a && (a.caminho !== caminho || a.nome !== m.nome)) gravar({ arquivo: { ...a, caminho, nome: m.nome } });
+  if (!a) return;
+  const caminho = m.caminho || a.caminho;
+  if (a.caminho !== caminho || a.nome !== m.nome) gravar({ arquivo: { ...a, caminho, nome: m.nome } });
 }
 
 // ── conectar / desconectar ──────────────────────────────────────────────
 async function entrar(intencao) {
-  await db.salvarAgora();        // a página vai sair para o login da Microsoft
-  await od.entrar(intencao);
+  const p = prov();
+  if (!p) return;
+  await db.salvarAgora();        // a página vai sair para o login
+  await p.entrar(intencao);
+}
+
+async function conectar(id) {
+  for (const p of PROVEDORES) p.sair();
+  gravarConfig(CHAVE, { ...PADRAO, provedor: id });
+  try { await db.apagarObjeto(OBJ_BASE); } catch (_) { /* ignora */ }
+  await entrar("conectar");
 }
 
 async function desconectar(silencioso = false) {
+  const p = prov();
   if (!silencioso) {
-    let msg = "Desconectar do OneDrive?\n\nOs dados continuam neste aparelho, mas as alterações deixam de ir para o OneDrive.";
+    let msg = `Desconectar do ${nomeDe(p)}?\n\nOs dados continuam neste aparelho, mas as alterações deixam de ir para o ${nomeDe(p)}.`;
     if (estado().pendente) msg += "\n\nATENÇÃO: há alterações deste aparelho que ainda não foram enviadas.";
     if (!confirm(msg)) return;
   }
-  od.sair();
+  for (const q of PROVEDORES) q.sair();
   gravarConfig(CHAVE, PADRAO);
   situacao("");
   try { await db.apagarObjeto(OBJ_BASE); } catch (_) { /* ignora */ }
-  if (!silencioso) toast("Desconectado do OneDrive.");
+  try { await db.apagarObjeto(OBJ_V0); } catch (_) { /* ignora */ }
+  if (!silencioso) toast(`Desconectado do ${nomeDe(p)}.`);
+}
+
+/**
+ * O acesso ao Google Drive vale 1 hora. Se venceu, vai ao Google e volta
+ * sem pedir nada (a página recarrega). Só quando nada está sendo digitado.
+ * Devolve true se saiu da página.
+ */
+function podeRenovar() {
+  const p = prov();
+  return !!p && !!p.renovarEmSilencio && ativo() && !estado().entrar &&
+    navigator.onLine && p.precisaRenovar();
+}
+async function renovarAgora() {
+  if (document.visibilityState !== "visible" || document.querySelector("dialog[open]") || !podeRenovar()) return false;
+  await db.salvarAgora();
+  return prov().renovarEmSilencio();
+}
+/** Ao abrir o app (antes da senha e de carregar a base). */
+export function renovarNaAbertura() {
+  return podeRenovar() && prov().renovarEmSilencio();
 }
 
 // ── tela ────────────────────────────────────────────────────────────────
@@ -331,14 +438,24 @@ const CHIP = {
 };
 
 function desenhar() {
-  const e = estado();
-  const conf = od.configurado(), con = conf && od.conectado(), liga = con && !!e.arquivo;
-  $("nv-bloco").hidden = !conf;
+  const e = estado(), p = prov(), lista = configurados();
+  const con = !!p && p.conectado(), liga = con && !!e.arquivo;
+  $("nv-bloco").hidden = !lista.length;
   $("nv-desligado").hidden = con;
   $("nv-ligado").hidden = !con;
   $("a-sobre").textContent = liga
-    ? "Os dados ficam neste aparelho e no seu OneDrive (sincronização ligada em Configurações)."
+    ? `Os dados ficam neste aparelho e no seu ${p.nome} (sincronização ligada em Configurações).`
     : "Os dados ficam só neste aparelho; nada é enviado para a internet.";
+  if (!con) {
+    const botoes = $("nv-botoes");
+    const chave = lista.map((q) => q.id).join();
+    if (botoes.dataset.chave !== chave) {
+      botoes.dataset.chave = chave;
+      botoes.innerHTML = lista.map((q, i) => `<button type="button" class="botao${i ? "" : " primario"}" data-conectar="${q.id}">
+        ☁️ Conectar ao ${esc(q.nome)}</button>`).join("");
+    }
+    $("nv-onde").textContent = lista.map((q) => q.nome).join(" ou ");
+  }
 
   // indicador no topo
   const chip = $("nv-chip");
@@ -349,56 +466,66 @@ function desenhar() {
     if (tipo === "offline" && e.pendente) txt = "Aguardando internet";
     chip.textContent = `☁️ ${txt}`;
     chip.className = `nv-chip ${cls}`;
-    chip.title = textoStatus(e, tipo);
+    chip.title = textoStatus(p, e, tipo);
   }
   // faixa na aba Dados quando é preciso agir
   const faixa = $("d-nuvem");
   faixa.hidden = !(liga && (tipo === "entrar" || tipo === "erro"));
   if (!faixa.hidden) {
-    faixa.innerHTML = `<span>☁️ ${esc(textoStatus(e, tipo))}</span>` + (tipo === "entrar"
+    faixa.innerHTML = `<span>☁️ ${esc(textoStatus(p, e, tipo))}</span>` + (tipo === "entrar"
       ? `<button type="button" class="primario" data-entrar>Entrar</button>`
       : `<button type="button" data-config>Ver</button>`);
   }
   if (!con) return;
 
-  const c = od.conta();
-  $("nv-conta").innerHTML = c ? `Conta: <b>${esc(c.nome || c.email)}</b>${c.nome && c.email ? ` (${esc(c.email)})` : ""}` : "";
+  const c = p.conta();
+  $("nv-conta").innerHTML = (c && (c.nome || c.email))
+    ? `${esc(p.nome)}: <b>${esc(c.nome || c.email)}</b>${c.nome && c.email ? ` (${esc(c.email)})` : ""}`
+    : `Conectado ao ${esc(p.nome)}.`;
   $("nv-arquivo").innerHTML = e.arquivo
     ? `Arquivo: <b>${esc(e.arquivo.caminho)} › ${esc(e.arquivo.nome)}</b>`
-    : "Falta escolher o arquivo dados.db no OneDrive.";
+    : `Falta escolher o arquivo dados.db no ${esc(p.nome)}.`;
   $("nv-trocar").textContent = e.arquivo ? "📂 Trocar arquivo" : "📂 Escolher o arquivo";
   $("nv-trocar").classList.toggle("primario", !e.arquivo);
   $("nv-agora").hidden = !e.arquivo;
-  $("nv-status").innerHTML = liga ? esc(textoStatus(e, tipo || "ok")) +
+  $("nv-status").innerHTML = liga ? esc(textoStatus(p, e, tipo || "ok")) +
     (tipo === "entrar" ? ` <button type="button" class="botao primario" data-entrar>Entrar</button>` : "") : "";
   $("nv-status").className = tipo === "erro" || tipo === "entrar" ? "neg" : "";
+  $("nv-sair").textContent = `Desconectar do ${p.nome}`;
 }
 
-function textoStatus(e, tipo) {
+function textoStatus(p, e, tipo) {
   switch (tipo) {
-    case "enviando": return "Enviando as alterações para o OneDrive…";
-    case "offline": return `Sem conexão com o OneDrive. ${e.pendente
+    case "enviando": return `Enviando as alterações para o ${p.nome}…`;
+    case "offline": return `Sem conexão com o ${p.nome}. ${e.pendente
       ? "As alterações estão guardadas neste aparelho e vão assim que a internet voltar."
       : "Assim que a internet voltar, o app confere se há novidades."}`;
-    case "entrar": return sit.msg || "A Microsoft pede para você entrar de novo na sua conta.";
+    case "entrar": return sit.msg || `É preciso entrar de novo na sua ${p.contaNome}.`;
     case "erro": return sit.msg;
     default: return e.ultimo ? `Sincronizado (conferido às ${hora(e.ultimo)}).` : "Sincronizado.";
   }
 }
 
 // ── início ──────────────────────────────────────────────────────────────
-/** Se o app acabou de voltar do login da Microsoft, termina o login (antes de tudo). */
+/** Se o app acabou de voltar do login (Google ou Microsoft), termina o login (antes de tudo). */
 export async function voltaDoLogin() {
-  if (!od.configurado()) return null;
-  try { return await od.concluirLogin(); } catch (e) { return { erro: e.message }; }
+  for (const p of configurados()) {
+    try {
+      const r = await p.concluirLogin();
+      if (r) return { ...r, provedor: p.id };
+    } catch (e) {
+      return { erro: e.message, provedor: p.id };
+    }
+  }
+  return null;
 }
 
 export function iniciarNuvem() {
   db.aoMudar((origem) => {
     if (origem === "nuvem") return;
     if (origem === "apagar") {
-      // apagar os dados deste aparelho não pode apagar os do OneDrive: desliga a sincronização
-      if (od.conectado() || estado().arquivo) desconectar(true);
+      // apagar os dados deste aparelho não pode apagar os da nuvem: desliga a sincronização
+      if (estado().provedor) desconectar(true);
       return;
     }
     if (!ativo()) return;
@@ -408,16 +535,17 @@ export function iniciarNuvem() {
     timerEnvio = setTimeout(sincronizar, ESPERA_ENVIO);
   });
 
-  $("nv-conectar").onclick = () => entrar("conectar");
   $("nv-trocar").onclick = abrirSeletor;
   $("nv-agora").onclick = async () => {
-    if (estado().entrar) { await entrar("reentrar"); return; }
-    if (await sincronizar()) toast("Sincronizado com o OneDrive.");
+    if (estado().entrar || (sit.tipo === "entrar")) { await entrar("reentrar"); return; }
+    if (await sincronizar()) toast(`Sincronizado com o ${nomeNuvem()}.`);
   };
   $("nv-sair").onclick = () => desconectar(false);
   $("nv-criar").onclick = criarArquivo;
   $("nv-chip").onclick = () => document.dispatchEvent(new CustomEvent("ir-para-aba", { detail: "config" }));
   document.addEventListener("click", (ev) => {
+    const con = ev.target.closest("[data-conectar]");
+    if (con) { conectar(con.dataset.conectar); return; }
     if (ev.target.closest("[data-entrar]")) { entrar(estado().arquivo ? "reentrar" : "conectar"); return; }
     if (ev.target.closest("#d-nuvem [data-config]")) {
       document.dispatchEvent(new CustomEvent("ir-para-aba", { detail: "config" }));
@@ -436,25 +564,37 @@ export function iniciarNuvem() {
 
 /** Depois da senha: termina o que o login começou e liga os gatilhos. */
 export function comecarNuvem(retorno) {
-  if (retorno) {
-    if (retorno.cancelou) toast("Login na Microsoft cancelado.");
-    else if (retorno.erro) alert(`Não foi possível entrar na conta Microsoft: ${retorno.erro}`);
-    else if (!estado().arquivo) {
+  const p = prov();
+  if (retorno && p && retorno.provedor === p.id) {
+    if (retorno.precisaEntrar) {
+      // a renovação silenciosa não deu (ex.: saiu da conta Google neste aparelho)
+      gravar({ entrar: true });
+      situacao("entrar", `É preciso entrar de novo na sua ${p.contaNome}.`);
+    } else if (retorno.cancelou) {
+      toast(`Login ${p.id === "gdrive" ? "no Google" : "na Microsoft"} cancelado.`);
+    } else if (retorno.erro) {
+      alert(`Não foi possível entrar na ${p.contaNome}: ${retorno.erro}`);
+    } else if (!estado().arquivo) {
       document.dispatchEvent(new CustomEvent("ir-para-aba", { detail: "config" }));
       abrirSeletor();
     }
   }
   if (!estado().entrar || (retorno && !retorno.erro)) sincronizar();
 
-  document.addEventListener("visibilitychange", () => {
+  document.addEventListener("visibilitychange", async () => {
     if (!ativo() || estado().entrar) return;
     if (document.visibilityState === "hidden") {
       if (estado().pendente) sincronizar();          // ao sair do app, envia o que faltar
+    } else if (await renovarAgora()) {
+      // foi renovar o acesso: a página volta sozinha
     } else if (Date.now() - ultimaConferida > 10000) {
       sincronizar();                                 // ao voltar, traz as novidades
     }
   });
-  window.addEventListener("online", () => { if (!estado().entrar) sincronizar(); });
+  window.addEventListener("online", async () => {
+    if (estado().entrar || await renovarAgora()) return;
+    sincronizar();
+  });
   setInterval(() => {
     if (document.visibilityState === "visible" && !estado().entrar && !rodando) sincronizar();
   }, INTERVALO);
