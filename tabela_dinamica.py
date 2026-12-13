@@ -5,6 +5,8 @@ import datetime
 import re
 import hashlib
 import shutil
+import platform
+from collections import Counter
 
 try:
     import pandas as pd
@@ -31,7 +33,7 @@ from PyQt5.QtWidgets import (
     QScrollArea,
     QInputDialog, QDialog, QDialogButtonBox, QShortcut,
 )
-from PyQt5.QtCore import Qt, QSize, QSortFilterProxyModel, QDate
+from PyQt5.QtCore import Qt, QSize, QSortFilterProxyModel, QDate, QTimer
 from PyQt5.QtGui import QColor, QBrush, QFont, QKeySequence
 
 def _app_dir() -> str:
@@ -128,8 +130,137 @@ def _verificar_login() -> bool:
 #  BANCO DE DADOS
 # ═══════════════════════════════════════════════════════════
 
+# ── o arquivo pode mudar "por fora" ───────────────────────
+# Com o dados.db numa pasta do OneDrive, o próprio OneDrive troca o arquivo
+# quando o celular (versão web) grava nele. O programa abre o banco a cada
+# operação e o fecha logo em seguida (assim o OneDrive consegue trocar o
+# arquivo) e anota como o arquivo ficou depois de cada gravação sua: se ele
+# mudar sem ter sido o programa, a janela recarrega os dados
+# (MainWindow._vigiar_arquivo).
+
+_assinatura_propria = None   # (modificação, tamanho) depois da última gravação daqui
+_mudanca_de_fora = False     # notada ao abrir o banco para gravar
+
+
+def _assinatura_db():
+    try:
+        st = os.stat(DB_PATH)
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+def _anotar_gravacao_propria():
+    global _assinatura_propria
+    _assinatura_propria = _assinatura_db()
+
+
+def _marcar_arquivo_visto():
+    """O que está no arquivo agora já está na tela."""
+    global _mudanca_de_fora
+    _anotar_gravacao_propria()
+    _mudanca_de_fora = False
+
+
+class _Conexao(sqlite3.Connection):
+    """Conexão que, depois de gravar, anota a assinatura do arquivo."""
+
+    def commit(self):
+        super().commit()
+        if self.total_changes:
+            _anotar_gravacao_propria()
+
+    def close(self):
+        gravou = self.total_changes
+        super().close()
+        if gravou:
+            _anotar_gravacao_propria()
+
+
+def conectar():
+    """Abre o dados.db. Use sempre esta função (e feche a conexão logo depois)."""
+    global _mudanca_de_fora
+    if _assinatura_propria is not None and _assinatura_db() != _assinatura_propria:
+        _mudanca_de_fora = True     # mudou por fora desde a última vez: a tela precisa recarregar
+    return sqlite3.connect(DB_PATH, factory=_Conexao)
+
+
+# ── cópias de conflito do OneDrive ────────────────────────
+# Se o arquivo mudou aqui e na nuvem ao mesmo tempo (ex.: computador sem
+# internet enquanto o celular lançava), o OneDrive guarda as duas versões:
+# a da nuvem fica como dados.db e a daqui vira "dados-NOMEDOPC.db".
+
+def _copias_de_conflito():
+    pasta = os.path.dirname(DB_PATH)
+    raiz, ext = os.path.splitext(os.path.basename(DB_PATH))
+    pc = os.environ.get("COMPUTERNAME") or platform.node()
+    if not pc:
+        return []
+    padrao = re.compile(rf"^{re.escape(raiz)}-{re.escape(pc)}(-\d+)?{re.escape(ext)}$", re.IGNORECASE)
+    try:
+        nomes = os.listdir(pasta)
+    except OSError:
+        return []
+    return sorted(os.path.join(pasta, n) for n in nomes if padrao.match(n))
+
+
+def _chave_lancamento(r):
+    """Mesma data, categoria, sub, transação, descrição e valor = mesmo lançamento."""
+    data, cat, sub, tran, desc, valor = r
+    return ((data or "").strip(), (cat or "").strip().casefold(), (sub or "").strip().casefold(),
+            (tran or "").strip().casefold(), (desc or "").strip(), round((valor or 0) * 100))
+
+
+def lancamentos_so_na_copia(caminho_copia):
+    """Lançamentos da cópia que não estão no dados.db (repetidos contam quantas vezes aparecem)."""
+    sel = ("SELECT Data, Categoria, Sub_Categoria, Transacao, Descricao, Valor FROM registros"
+           " WHERE Ano IS NULL OR Ano != 1900 ORDER BY id")
+    con = conectar()
+    no_principal = Counter(_chave_lancamento(r) for r in con.execute(sel))
+    con.close()
+    copia = sqlite3.connect(caminho_copia)
+    try:
+        linhas = copia.execute(sel).fetchall()
+    finally:
+        copia.close()
+    extras = []
+    for r in linhas:
+        k = _chave_lancamento(r)
+        if no_principal[k]:
+            no_principal[k] -= 1
+        else:
+            extras.append(r)
+    return extras
+
+
+def trazer_lancamentos(linhas):
+    """Acrescenta lançamentos (Data, Categoria, Sub, Transação, Descrição, Valor) ao dados.db."""
+    con = conectar()
+    res = _ResolvedorCadastros(con)
+    for data, cat, sub, tran, desc, valor in linhas:
+        cat, cid = res.categoria(cat or "")
+        sub = res.subcategoria(sub or "", cid)
+        tran = res.transacao(tran or "")
+        mes, ano = _mes_ano(data or "")
+        con.execute(
+            "INSERT INTO registros (Data,Mes,Ano,Categoria,Sub_Categoria,Transacao,Descricao,Valor)"
+            " VALUES (?,?,?,?,?,?,?,?)", (data, mes, ano, cat, sub, tran, desc or "", valor or 0.0))
+    con.commit()
+    con.close()
+
+
+def guardar_copia_de_conflito(caminho_copia):
+    """Tira a cópia da pasta (vai para "backups"), para não ser oferecida de novo."""
+    pasta = os.path.join(os.path.dirname(DB_PATH), "backups")
+    os.makedirs(pasta, exist_ok=True)
+    destino = os.path.join(pasta, f"conflito_{datetime.datetime.now():%Y%m%d_%H%M%S}_"
+                                  f"{os.path.basename(caminho_copia)}")
+    shutil.move(caminho_copia, destino)
+    return destino
+
+
 def init_db():
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     con.execute("""
         CREATE TABLE IF NOT EXISTS registros (
             id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -180,7 +311,7 @@ def init_db():
 def _migrar_cadastros_do_historico():
     """Na 1ª vez que as tabelas de cadastro existirem vazias, recria os vínculos
     Categoria/Sub-Categoria/Transação a partir do que já foi usado nos lançamentos."""
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     n_cat = con.execute("SELECT COUNT(*) FROM categorias").fetchone()[0]
     if n_cat > 0:
         con.close()
@@ -216,21 +347,21 @@ def _migrar_cadastros_do_historico():
 # ═══════════════════════════════════════════════════════════
 
 def listar_categorias():
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     rows = con.execute("SELECT id, nome FROM categorias ORDER BY nome").fetchall()
     con.close()
     return rows
 
 
 def id_categoria_por_nome(nome):
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     row = con.execute("SELECT id FROM categorias WHERE nome=?", (nome,)).fetchone()
     con.close()
     return row[0] if row else None
 
 
 def inserir_categoria(nome: str):
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     try:
         con.execute("INSERT INTO categorias (nome) VALUES (?)", (nome.strip(),))
         con.commit()
@@ -243,7 +374,7 @@ def inserir_categoria(nome: str):
 
 def renomear_categoria(cid: int, novo_nome: str):
     novo_nome = novo_nome.strip()
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     old = con.execute("SELECT nome FROM categorias WHERE id=?", (cid,)).fetchone()[0]
     try:
         con.execute("UPDATE categorias SET nome=? WHERE id=?", (novo_nome, cid))
@@ -258,7 +389,7 @@ def renomear_categoria(cid: int, novo_nome: str):
 
 
 def excluir_categoria(cid: int):
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     nome = con.execute("SELECT nome FROM categorias WHERE id=?", (cid,)).fetchone()[0]
     n_uso = con.execute(
         "SELECT COUNT(*) FROM registros WHERE Categoria=?", (nome,)).fetchone()[0]
@@ -278,7 +409,7 @@ def excluir_categoria(cid: int):
 
 
 def listar_subcategorias(categoria_id: int):
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     rows = con.execute(
         "SELECT id, nome FROM subcategorias WHERE categoria_id=? ORDER BY nome",
         (categoria_id,)).fetchall()
@@ -287,7 +418,7 @@ def listar_subcategorias(categoria_id: int):
 
 
 def inserir_subcategoria(nome: str, categoria_id: int):
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     try:
         con.execute(
             "INSERT INTO subcategorias (nome, categoria_id) VALUES (?,?)",
@@ -302,7 +433,7 @@ def inserir_subcategoria(nome: str, categoria_id: int):
 
 def renomear_subcategoria(sid: int, novo_nome: str):
     novo_nome = novo_nome.strip()
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     old, categoria_id = con.execute(
         "SELECT nome, categoria_id FROM subcategorias WHERE id=?", (sid,)).fetchone()
     cat_nome = con.execute(
@@ -322,7 +453,7 @@ def renomear_subcategoria(sid: int, novo_nome: str):
 
 
 def excluir_subcategoria(sid: int):
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     nome, categoria_id = con.execute(
         "SELECT nome, categoria_id FROM subcategorias WHERE id=?", (sid,)).fetchone()
     cat_nome = con.execute(
@@ -340,14 +471,14 @@ def excluir_subcategoria(sid: int):
 
 
 def listar_transacoes():
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     rows = con.execute("SELECT id, nome FROM transacoes ORDER BY nome").fetchall()
     con.close()
     return rows
 
 
 def inserir_transacao(nome: str):
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     try:
         con.execute("INSERT INTO transacoes (nome) VALUES (?)", (nome.strip(),))
         con.commit()
@@ -360,7 +491,7 @@ def inserir_transacao(nome: str):
 
 def renomear_transacao(tid: int, novo_nome: str):
     novo_nome = novo_nome.strip()
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     old = con.execute("SELECT nome FROM transacoes WHERE id=?", (tid,)).fetchone()[0]
     try:
         con.execute("UPDATE transacoes SET nome=? WHERE id=?", (novo_nome, tid))
@@ -375,7 +506,7 @@ def renomear_transacao(tid: int, novo_nome: str):
 
 
 def excluir_transacao(tid: int):
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     nome = con.execute("SELECT nome FROM transacoes WHERE id=?", (tid,)).fetchone()[0]
     n_uso = con.execute(
         "SELECT COUNT(*) FROM registros WHERE Transacao=?", (nome,)).fetchone()[0]
@@ -444,7 +575,7 @@ def _parse_valor(raw) -> float:
 
 def inserir(row: dict):
     mes, ano = _mes_ano(row.get("Data", ""))
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     cur = con.execute(
         "INSERT INTO registros (Data,Mes,Ano,Categoria,Sub_Categoria,Transacao,Descricao,Valor)"
         " VALUES (?,?,?,?,?,?,?,?)",
@@ -459,7 +590,7 @@ def inserir(row: dict):
 
 def atualizar(rid, row: dict):
     mes, ano = _mes_ano(row.get("Data", ""))
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     con.execute(
         "UPDATE registros SET Data=?,Mes=?,Ano=?,Categoria=?,Sub_Categoria=?,"
         "Transacao=?,Descricao=?,Valor=? WHERE id=?",
@@ -479,7 +610,7 @@ def _inserir_dummy(con):
 
 
 def deletar(rid):
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     con.execute("DELETE FROM registros WHERE id=?", (rid,))
     con.commit()
     cur = con.execute("SELECT COUNT(*) FROM registros")
@@ -493,7 +624,7 @@ def inserir_registro(tup):
     """Reinsere um registro completo preservando o id (usado no 'Desfazer' de
     uma exclusão). tup = (id, Data, Mes, Ano, Categoria, Sub_Categoria,
     Transacao, Descricao, Valor)."""
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     con.execute(
         "INSERT OR REPLACE INTO registros "
         "(id,Data,Mes,Ano,Categoria,Sub_Categoria,Transacao,Descricao,Valor)"
@@ -505,7 +636,7 @@ def inserir_registro(tup):
 def restaurar_registro(tup):
     """Restaura todos os campos de um registro existente (usado no 'Desfazer'
     de uma edição). Mesma ordem de tupla de inserir_registro."""
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     con.execute(
         "UPDATE registros SET Data=?,Mes=?,Ano=?,Categoria=?,Sub_Categoria=?,"
         "Transacao=?,Descricao=?,Valor=? WHERE id=?",
@@ -515,7 +646,7 @@ def restaurar_registro(tup):
 
 
 def buscar_todos():
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     cur = con.execute("SELECT * FROM registros ORDER BY Data")
     rows = cur.fetchall()
     cols = [d[0] for d in cur.description]
@@ -525,7 +656,7 @@ def buscar_todos():
 
 def buscar_ultimo_registro():
     """Retorna o registro real (não dummy) mais recentemente inserido, ou None."""
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     cur = con.execute(
         "SELECT Data,Categoria,Sub_Categoria,Transacao FROM registros"
         " WHERE Ano != 1900 ORDER BY id DESC LIMIT 1")
@@ -537,7 +668,7 @@ def buscar_ultimo_registro():
 
 
 def apagar_banco():
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     con.execute("DELETE FROM registros")
     _inserir_dummy(con)
     con.commit()
@@ -663,7 +794,7 @@ def importar_df(df, modo: str):
     col_desc  = get("descrição", "descricao", "descrição")
     col_valor = get("valor")
 
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     resolvedor = _ResolvedorCadastros(con)
     for _, r in df.iterrows():
         data_val = _normalizar_data(r[col_data]) if col_data else ""
@@ -1343,7 +1474,7 @@ class AbaForm(QWidget):
         antes = [r for r in self._all_rows if r[0] in rids_set]
         self._registrar_undo("lote", antes)
         # busca registro completo e substitui apenas os campos dirty
-        con = sqlite3.connect(DB_PATH)
+        con = conectar()
         for rid in rids:
             cur = con.execute(
                 "SELECT Data,Categoria,Sub_Categoria,Transacao,Descricao,Valor"
@@ -4052,6 +4183,58 @@ class AbaConfiguracoes(QWidget):
         self._ed_backup_dir.setText(pasta)
 
 
+class DialogoConflito(QDialog):
+    """Mostra os lançamentos que só existem na cópia de conflito do OneDrive
+    e deixa escolher quais trazer para o dados.db."""
+
+    def __init__(self, caminho_copia, linhas, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Cópia de conflito do OneDrive")
+        self.resize(780, 460)
+        self._linhas = linhas
+        lay = QVBoxLayout(self)
+        n = len(linhas)
+        txt = QLabel(
+            f"O OneDrive encontrou duas versões diferentes do dados.db — provavelmente o arquivo "
+            f"foi alterado aqui e em outro aparelho ao mesmo tempo (por exemplo, com este computador "
+            f"sem internet). Ele guardou a versão deste computador como "
+            f"<b>{os.path.basename(caminho_copia)}</b>.<br><br>"
+            f"{'Este lançamento está' if n == 1 else f'Estes {n} lançamentos estão'} só nessa cópia. "
+            f"Marque o que deve ser trazido para o dados.db:")
+        txt.setWordWrap(True)
+        lay.addWidget(txt)
+        cab = ["Data", "Categoria", "Sub-Categoria", "Transação", "Descrição", "Valor"]
+        self._tab = QTableWidget(n, len(cab))
+        self._tab.setHorizontalHeaderLabels(cab)
+        self._tab.verticalHeader().setVisible(False)
+        self._tab.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        for i, r in enumerate(linhas):
+            for j, v in enumerate(r):
+                it = QTableWidgetItem(fmt_valor(v) if j == 5 else str(v or ""))
+                if j == 0:
+                    it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+                    it.setCheckState(Qt.Checked)
+                if j == 5:
+                    it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                self._tab.setItem(i, j, it)
+        self._tab.resizeColumnsToContents()
+        self._tab.horizontalHeader().setStretchLastSection(True)
+        lay.addWidget(self._tab, 1)
+        obs = QLabel("A cópia vai para a pasta “backups”, ao lado do dados.db, e não é oferecida de novo.")
+        obs.setStyleSheet("color:#607d8b;")
+        lay.addWidget(obs)
+        bts = QDialogButtonBox()
+        self._bt_trazer = bts.addButton("Trazer os marcados", QDialogButtonBox.AcceptRole)
+        bts.addButton("Agora não", QDialogButtonBox.RejectRole)
+        bts.accepted.connect(self.accept)
+        bts.rejected.connect(self.reject)
+        lay.addWidget(bts)
+
+    def marcados(self):
+        return [self._linhas[i] for i in range(self._tab.rowCount())
+                if self._tab.item(i, 0).checkState() == Qt.Checked]
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -4092,6 +4275,16 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(tabs)
         self.statusBar().showMessage("Pronto")
 
+        # vigia o dados.db: com ele no OneDrive, o celular pode alterá-lo
+        _marcar_arquivo_visto()
+        self._sig_vista = None
+        self._conflitos_adiados = set()
+        self._voltas = 0
+        self._vigia = QTimer(self)
+        self._vigia.timeout.connect(self._vigiar_arquivo)
+        self._vigia.start(2000)
+        QTimer.singleShot(1500, self._procurar_copias_de_conflito)
+
     def closeEvent(self, event):
         maximizado = self.isMaximized()
         if maximizado:
@@ -4117,12 +4310,79 @@ class MainWindow(QMainWindow):
             self._aba_tendencias.atualizar()
 
     def _refresh_tudo(self):
-        """Recarrega todas as abas após troca de banco de dados."""
+        """Recarrega todas as abas (troca de banco, ou o arquivo mudou por fora)."""
         self._aba_form._carregar()
         self._aba_categorias.recarregar()
         self._aba_pivot._gerar()
         self._aba_dash.atualizar()
         self._aba_tendencias.atualizar()
+        _marcar_arquivo_visto()
+
+    def _vigiar_arquivo(self):
+        """A cada 2 s: se o dados.db mudou sem ter sido este programa (o OneDrive
+        trazendo o que foi feito no celular), recarrega as abas."""
+        self._voltas += 1
+        if self._voltas % 15 == 0:
+            self._procurar_copias_de_conflito()
+        sig = _assinatura_db()
+        if sig is None:
+            return                      # o OneDrive pode estar trocando o arquivo
+        if sig == _assinatura_propria and not _mudanca_de_fora:
+            self._sig_vista = None
+            return
+        if sig != self._sig_vista:      # espera o arquivo parar de mudar
+            self._sig_vista = sig
+            return
+        if QApplication.activeModalWidget() is not None:
+            return                      # não recarrega por baixo de uma janela aberta
+        try:
+            con = sqlite3.connect(DB_PATH, timeout=1)
+            con.execute("SELECT COUNT(*) FROM registros").fetchone()
+            con.close()
+        except sqlite3.Error:
+            return                      # ainda sendo gravado: tenta na próxima
+        self._sig_vista = None
+        self._refresh_tudo()
+        self.statusBar().showMessage(
+            f"Dados atualizados às {datetime.datetime.now():%H:%M}: o dados.db foi alterado "
+            "em outro aparelho.", 15000)
+        self._procurar_copias_de_conflito()
+
+    def _procurar_copias_de_conflito(self):
+        if QApplication.activeModalWidget() is not None:
+            return
+        for copia in _copias_de_conflito():
+            if copia in self._conflitos_adiados:
+                continue
+            try:
+                extras = lancamentos_so_na_copia(copia)
+            except sqlite3.Error:
+                continue                # ainda não dá para ler: tenta depois
+            if not extras:
+                try:
+                    guardar_copia_de_conflito(copia)
+                    self.statusBar().showMessage(
+                        f"O OneDrive criou {os.path.basename(copia)}, mas não havia nada novo nela: "
+                        "guardada na pasta backups.", 15000)
+                except OSError:
+                    self._conflitos_adiados.add(copia)
+                continue
+            dlg = DialogoConflito(copia, extras, self)
+            if dlg.exec_() != QDialog.Accepted:
+                self._conflitos_adiados.add(copia)     # pergunta de novo na próxima abertura
+                continue
+            marcados = dlg.marcados()
+            if marcados:
+                trazer_lancamentos(marcados)
+            try:
+                guardar_copia_de_conflito(copia)
+            except OSError:
+                self._conflitos_adiados.add(copia)
+            self._refresh_tudo()
+            QMessageBox.information(
+                self, "Cópia de conflito",
+                f"{len(marcados)} lançamento(s) trazido(s) para o dados.db.\n\n"
+                "A cópia foi guardada na pasta backups.")
 
 
 # ═══════════════════════════════════════════════════════════
