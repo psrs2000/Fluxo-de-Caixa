@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1565C0">
+  <title>Política de privacidade — Fluxo de Caixa</title>
+  <link rel="icon" href="icons/icon-192.png">
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.55; color: #263238;
+           max-width: 760px; margin: 0 auto; padding: 24px 18px 48px; background: #fff; }
+    header { border-bottom: 3px solid #1565C0; margin-bottom: 20px; }
+    h1 { color: #1565C0; font-size: 1.6em; margin: 0 0 6px; }
+    h2 { font-size: 1.15em; margin: 26px 0 6px; color: #0d47a1; }
+    p, li { font-size: 1em; }
+    small, .data { color: #607d8b; }
+    code { background: #eceff1; padding: 1px 5px; border-radius: 4px; }
+    a { color: #1565C0; }
+    hr { border: 0; border-top: 1px solid #cfd8dc; margin: 36px 0 20px; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Política de privacidade — Fluxo de Caixa</h1>
+  <p class="data">Atualizada em 13 de dezembro de 2026.</p>
+</header>
+
+<p>O <b>Fluxo de Caixa</b> é um aplicativo pessoal e de código aberto para controlar gastos e entradas
+  (<a href="https://psrs2000.github.io/Fluxo-de-Caixa/web/">versão web</a> e programa para computador).
+  O código está em <a href="https://github.com/psrs2000/Fluxo-de-Caixa">github.com/psrs2000/Fluxo-de-Caixa</a>.</p>
+
+<h2>Que dados o app usa</h2>
+<p>Só o que você mesmo digita ou importa: os lançamentos (data, categoria, subcategoria, transação,
+  descrição e valor), as categorias e as suas preferências.</p>
+
+<h2>Onde os dados ficam</h2>
+<p>No próprio aparelho, guardados pelo navegador. <b>O app não tem servidor</b>: nada é enviado para o
+  autor do app nem para terceiros.</p>
+
+<h2>Sincronização com o Google Drive ou o OneDrive (opcional)</h2>
+<p>Se você ligar a sincronização, o app conversa <b>direto do seu aparelho</b> com a sua própria conta,
+  sem passar por nenhum outro servidor, para guardar e ler o arquivo <code>dados.db</code>.</p>
+<ul>
+  <li><b>Google Drive:</b> o app pede só a permissão <code>drive.file</code>. Com ela, ele enxerga apenas os
+    arquivos que ele mesmo criou (o <code>dados.db</code> na pasta “Fluxo de Caixa”) ou que você abriu com
+    ele — <b>não vê o resto do seu Drive</b>. Ele também lê o nome e o e-mail da conta, só para mostrá-los na
+    tela de Configurações.</li>
+  <li><b>OneDrive:</b> a permissão da Microsoft dá acesso aos seus arquivos, mas o app só lista as pastas
+    para você escolher o <code>dados.db</code> e só lê e grava o arquivo escolhido. O nome e o e-mail da
+    conta servem só para mostrá-los na tela.</li>
+  <li>A autorização de acesso fica guardada só no seu aparelho e não é repassada a ninguém.</li>
+</ul>
+<p>O uso e a transferência, para qualquer outro aplicativo, de informações recebidas das APIs do Google
+  seguem a <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de Dados
+  do Usuário dos Serviços de API do Google</a>, incluindo os requisitos de Uso Limitado.</p>
+
+<h2>O que o app não faz</h2>
+<ul>
+  <li>Não tem anúncios, não mede o uso, não usa cookies de rastreamento.</li>
+  <li>Não vende, não aluga e não compartilha dados com ninguém.</li>
+  <li>Não usa os dados para nada além de mostrar e guardar os seus lançamentos.</li>
+</ul>
+
+<h2>Como apagar ou desligar</h2>
+<ul>
+  <li><b>Dados do aparelho:</b> Arquivo → “Apagar todos os dados deste aparelho”.</li>
+  <li><b>Sincronização:</b> Configurações → “Desconectar”. O arquivo na nuvem continua lá; para apagá-lo,
+    apague o <code>dados.db</code> no próprio Google Drive ou OneDrive.</li>
+  <li><b>Permissão do Google:</b> pode ser retirada a qualquer momento em
+    <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>
+</ul>
+
+<h2>Contato</h2>
+<p>Dúvidas ou pedidos: abra um tópico em
+  <a href="https://github.com/psrs2000/Fluxo-de-Caixa/issues">github.com/psrs2000/Fluxo-de-Caixa/issues</a>.</p>
+
+<hr>
+<h2 lang="en">Privacy policy (English summary)</h2>
+<p lang="en">Fluxo de Caixa is a personal, open-source cash-flow app. Your entries stay on your device; the app
+  has no server and sends nothing to its author or to third parties. If you turn on sync, the app talks
+  directly from your device to your own Google Drive or OneDrive to store and read the file
+  <code>dados.db</code>. On Google Drive it requests only the <code>drive.file</code> scope (access limited to
+  files the app created or you opened with it) and reads your account name and e-mail only to display them.
+  Access tokens are stored only on your device. No ads, analytics, tracking cookies, or data sharing or
+  selling. The app's use and transfer of information received from Google APIs adheres to the
+  <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data
+  Policy</a>, including the Limited Use requirements. You can delete local data in the app, disconnect sync
+  in Settings, and revoke Google access at
+  <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.
+  Contact: <a href="https://github.com/psrs2000/Fluxo-de-Caixa/issues">GitHub issues</a>.</p>
+</body>
+</html>
