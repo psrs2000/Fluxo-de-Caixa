@@ -6,7 +6,6 @@ import { parseData, esc } from "./util.js";
 import { toast, registrarCopia } from "./ui.js";
 
 const $ = (id) => document.getElementById(id);
-let eventoInstalar = null;
 
 export function iniciarArquivo() {
   $("a-abrir-db").onchange = (ev) => abrirDb(ev.target);
@@ -15,22 +14,32 @@ export function iniciarArquivo() {
   $("a-baixar").onclick = baixarDb;
   $("a-excel").onclick = () => exportarExcel();
   $("a-apagar").onclick = apagarTudo;
+  // instalação: o convite do navegador é guardado logo no início (index.html)
   $("a-instalar").onclick = async () => {
-    if (!eventoInstalar) return;
-    eventoInstalar.prompt();
-    await eventoInstalar.userChoice;
-    eventoInstalar = null;
-    $("a-instalar").hidden = true;
+    const convite = window.conviteInstalar;
+    if (!convite) return;
+    convite.prompt();
+    await convite.userChoice;
+    window.conviteInstalar = null;
+    estadoInstalacao();
   };
-  window.addEventListener("beforeinstallprompt", (ev) => {
-    ev.preventDefault();
-    eventoInstalar = ev;
-    $("a-instalar").hidden = false;
+  document.addEventListener("pode-instalar", estadoInstalacao);
+  document.addEventListener("app-instalado", () => {
+    estadoInstalacao();
+    toast("App instalado: procure o ícone “Fluxo de Caixa”.");
   });
+  estadoInstalacao();
   // o botão "Compartilhar" só aparece onde o aparelho permite enviar arquivos
   $("a-compartilhar").hidden = !podeCompartilhar();
   db.aoMudar(desenharResumo);
   desenharResumo();
+}
+
+function estadoInstalacao() {
+  const instalado = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  $("a-instalado").hidden = !instalado;
+  $("a-como-instalar").hidden = instalado;
+  $("a-instalar").hidden = instalado || !window.conviteInstalar;
 }
 
 async function desenharResumo() {

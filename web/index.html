@@ -13,6 +13,19 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Fluxo de Caixa">
   <link rel="stylesheet" href="css/app.css">
+  <script>
+    // O navegador pode oferecer a instalação antes de o app terminar de carregar:
+    // guarda o convite já aqui, para o botão "Instalar o app" (aba Arquivo).
+    window.addEventListener("beforeinstallprompt", function (ev) {
+      ev.preventDefault();
+      window.conviteInstalar = ev;
+      document.dispatchEvent(new Event("pode-instalar"));
+    });
+    window.addEventListener("appinstalled", function () {
+      window.conviteInstalar = null;
+      document.dispatchEvent(new Event("app-instalado"));
+    });
+  </script>
   <script src="vendor/sql-wasm.js"></script>
   <script type="module" src="js/app.js"></script>
 </head>
@@ -200,10 +213,19 @@
       </div>
 
       <div class="bloco">
-        <h2>Instalar no celular</h2>
+        <h2>Instalar o app</h2>
+        <p id="a-instalado" hidden>✅ Você está usando o app instalado.</p>
         <button id="a-instalar" type="button" class="botao primario" hidden>📲 Instalar o app</button>
-        <p><b>Android (Chrome):</b> menu ⋮ → <i>Instalar app</i> (ou <i>Adicionar à tela inicial</i>).<br>
-          <b>iPhone (Safari):</b> botão Compartilhar → <i>Adicionar à Tela de Início</i>.</p>
+        <div id="a-como-instalar">
+          <p><b>Computador (Chrome ou Edge):</b> ícone de instalar no fim da barra de endereço; ou, no Chrome,
+            menu ⋮ → <i>Transmitir, salvar e compartilhar</i> → <i>Instalar</i>; no Edge, menu ⋯ →
+            <i>Aplicativos</i> → <i>Instalar este site como um aplicativo</i>.<br>
+            <b>Android (Chrome):</b> menu ⋮ → <i>Instalar app</i> (ou <i>Adicionar à tela inicial</i>).<br>
+            <b>iPhone (Safari):</b> botão Compartilhar → <i>Adicionar à Tela de Início</i>.</p>
+          <p><small>Desinstalou e apagou os dados? O navegador “esquece” que você já usou a página e só volta
+            a mostrar o botão depois de você usá-la por uns 30 segundos (clicando em algo). Pelo menu do
+            navegador dá para instalar na hora.</small></p>
+        </div>
         <p><small>Instalado, ele abre como um aplicativo e funciona sem internet.</small></p>
       </div>
 
