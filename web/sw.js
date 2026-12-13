@@ -1,7 +1,7 @@
 // Service worker: guarda o app no aparelho para funcionar sem internet.
 // AO PUBLICAR MUDANÇAS NO APP, AUMENTE A VERSÃO abaixo — é assim que os
 // aparelhos percebem que há versão nova.
-const VERSAO = "fluxo-web-0.6.1";
+const VERSAO = "fluxo-web-0.6.2";
 
 const ARQUIVOS = [
   "./", "index.html", "manifest.webmanifest", "css/app.css",

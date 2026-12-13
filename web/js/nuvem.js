@@ -26,7 +26,7 @@ import { esc } from "./util.js";
 const PROVEDORES = [gdrive, onedrive];
 const CHAVE = "fluxo.nuvem", OBJ_BASE = "nuvem-base", OBJ_V0 = "nuvem-v0";
 const ESPERA_ENVIO = 1500;   // alterações seguidas vão num envio só
-const INTERVALO = 45000;     // com o app na tela, confere a nuvem a cada 45 s
+const INTERVALO = 15000;     // com o app na tela, confere a nuvem a cada 15 s (uma consulta pequena)
 const $ = (id) => document.getElementById(id);
 
 // intruso = versão da nuvem que ficou por baixo de um envio nosso (Google Drive) e falta juntar
@@ -587,9 +587,15 @@ export function comecarNuvem(retorno) {
       if (estado().pendente) sincronizar();          // ao sair do app, envia o que faltar
     } else if (await renovarAgora()) {
       // foi renovar o acesso: a página volta sozinha
-    } else if (Date.now() - ultimaConferida > 10000) {
+    } else if (Date.now() - ultimaConferida > 3000) {
       sincronizar();                                 // ao voltar, traz as novidades
     }
+  });
+  // no computador, a janela do navegador pode ficar "visível" atrás de outras:
+  // ao clicar nela de novo, confere na hora
+  window.addEventListener("focus", async () => {
+    if (!ativo() || estado().entrar || rodando || await renovarAgora()) return;
+    if (Date.now() - ultimaConferida > 3000) sincronizar();
   });
   window.addEventListener("online", async () => {
     if (estado().entrar || await renovarAgora()) return;
