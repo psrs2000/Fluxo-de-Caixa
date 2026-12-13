@@ -131,9 +131,9 @@ def _verificar_login() -> bool:
 # ═══════════════════════════════════════════════════════════
 
 # ── o arquivo pode mudar "por fora" ───────────────────────
-# Com o dados.db numa pasta do OneDrive, o próprio OneDrive troca o arquivo
-# quando o celular (versão web) grava nele. O programa abre o banco a cada
-# operação e o fecha logo em seguida (assim o OneDrive consegue trocar o
+# Com o dados.db numa pasta da nuvem (Google Drive, OneDrive), o app da nuvem
+# troca o arquivo quando o celular (versão web) grava nele. O programa abre o
+# banco a cada operação e o fecha logo em seguida (assim a nuvem consegue trocar o
 # arquivo) e anota como o arquivo ficou depois de cada gravação sua: se ele
 # mudar sem ter sido o programa, a janela recarrega os dados
 # (MainWindow._vigiar_arquivo).
@@ -185,23 +185,32 @@ def conectar():
     return sqlite3.connect(DB_PATH, factory=_Conexao)
 
 
-# ── cópias de conflito do OneDrive ────────────────────────
+# ── cópias de conflito da nuvem ───────────────────────────
 # Se o arquivo mudou aqui e na nuvem ao mesmo tempo (ex.: computador sem
-# internet enquanto o celular lançava), o OneDrive guarda as duas versões:
-# a da nuvem fica como dados.db e a daqui vira "dados-NOMEDOPC.db".
+# internet enquanto o celular lançava), a nuvem guarda as duas versões: a
+# da nuvem fica como dados.db e a daqui ganha outro nome, ao lado dele.
+#   OneDrive:      "dados-NOMEDOPC.db" (ou "dados-NOMEDOPC-2.db")
+#   Google Drive:  "dados (1).db" ou um nome com "conflict"/"conflito"
 
 def _copias_de_conflito():
     pasta = os.path.dirname(DB_PATH)
     raiz, ext = os.path.splitext(os.path.basename(DB_PATH))
+    r, e = re.escape(raiz), re.escape(ext)
+    padroes = [
+        rf"^{r} \(\d+\){e}$",                         # dados (1).db
+        rf"^{r}.*confli(ct|t).*{e}$",                # dados (Conflict ...).db, dados_conflito.db
+    ]
     pc = os.environ.get("COMPUTERNAME") or platform.node()
-    if not pc:
-        return []
-    padrao = re.compile(rf"^{re.escape(raiz)}-{re.escape(pc)}(-\d+)?{re.escape(ext)}$", re.IGNORECASE)
+    if pc:
+        padroes.append(rf"^{r}-{re.escape(pc)}(-\d+)?{e}$")
+    padrao = re.compile("|".join(f"(?:{p})" for p in padroes), re.IGNORECASE)
     try:
         nomes = os.listdir(pasta)
     except OSError:
         return []
-    return sorted(os.path.join(pasta, n) for n in nomes if padrao.match(n))
+    principal = os.path.basename(DB_PATH).casefold()
+    return sorted(os.path.join(pasta, n) for n in nomes
+                  if n.casefold() != principal and padrao.match(n))
 
 
 def _chave_lancamento(r):
@@ -4184,20 +4193,21 @@ class AbaConfiguracoes(QWidget):
 
 
 class DialogoConflito(QDialog):
-    """Mostra os lançamentos que só existem na cópia de conflito do OneDrive
+    """Mostra os lançamentos que só existem na cópia de conflito da nuvem
     e deixa escolher quais trazer para o dados.db."""
 
     def __init__(self, caminho_copia, linhas, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Cópia de conflito do OneDrive")
+        self.setWindowTitle("Cópia de conflito da nuvem")
         self.resize(780, 460)
         self._linhas = linhas
         lay = QVBoxLayout(self)
         n = len(linhas)
         txt = QLabel(
-            f"O OneDrive encontrou duas versões diferentes do dados.db — provavelmente o arquivo "
+            f"A nuvem (Google Drive ou OneDrive) encontrou duas versões diferentes do dados.db — "
+            f"provavelmente o arquivo "
             f"foi alterado aqui e em outro aparelho ao mesmo tempo (por exemplo, com este computador "
-            f"sem internet). Ele guardou a versão deste computador como "
+            f"sem internet). Ela guardou a outra versão como "
             f"<b>{os.path.basename(caminho_copia)}</b>.<br><br>"
             f"{'Este lançamento está' if n == 1 else f'Estes {n} lançamentos estão'} só nessa cópia. "
             f"Marque o que deve ser trazido para o dados.db:")
@@ -4275,7 +4285,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(tabs)
         self.statusBar().showMessage("Pronto")
 
-        # vigia o dados.db: com ele no OneDrive, o celular pode alterá-lo
+        # vigia o dados.db: com ele na nuvem, o celular pode alterá-lo
         _marcar_arquivo_visto()
         self._sig_vista = None
         self._conflitos_adiados = set()
@@ -4319,14 +4329,14 @@ class MainWindow(QMainWindow):
         _marcar_arquivo_visto()
 
     def _vigiar_arquivo(self):
-        """A cada 2 s: se o dados.db mudou sem ter sido este programa (o OneDrive
+        """A cada 2 s: se o dados.db mudou sem ter sido este programa (a nuvem
         trazendo o que foi feito no celular), recarrega as abas."""
         self._voltas += 1
         if self._voltas % 15 == 0:
             self._procurar_copias_de_conflito()
         sig = _assinatura_db()
         if sig is None:
-            return                      # o OneDrive pode estar trocando o arquivo
+            return                      # a nuvem pode estar trocando o arquivo
         if sig == _assinatura_propria and not _mudanca_de_fora:
             self._sig_vista = None
             return
@@ -4362,7 +4372,7 @@ class MainWindow(QMainWindow):
                 try:
                     guardar_copia_de_conflito(copia)
                     self.statusBar().showMessage(
-                        f"O OneDrive criou {os.path.basename(copia)}, mas não havia nada novo nela: "
+                        f"A nuvem criou {os.path.basename(copia)}, mas não havia nada novo nela: "
                         "guardada na pasta backups.", 15000)
                 except OSError:
                     self._conflitos_adiados.add(copia)
