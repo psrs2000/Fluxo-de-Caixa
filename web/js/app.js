@@ -10,6 +10,7 @@ import { iniciarArquivo } from "./arquivo.js";
 import { iniciarConfig } from "./config.js";
 import { iniciarSenha, pedirSenha } from "./senha.js";
 import { iniciarBackup } from "./backup.js";
+import { voltaDoLogin, iniciarNuvem, comecarNuvem } from "./nuvem.js";
 import { toast, lerConfig, gravarConfig } from "./ui.js";
 
 const ABAS = ["dados", "pivot", "dash", "medias", "mais", "cat", "arquivo", "config"];
@@ -31,7 +32,9 @@ function mostrarAba(nome) {
 }
 
 async function iniciar() {
+  let retornoLogin = null;
   try {
+    retornoLogin = await voltaDoLogin();   // voltando do login da Microsoft?
     await db.iniciar();
     iniciarDados();
     iniciarPivot();
@@ -41,6 +44,7 @@ async function iniciar() {
     iniciarArquivo();
     iniciarConfig();
     iniciarBackup();
+    iniciarNuvem();
   } catch (e) {
     console.error(e);
     document.getElementById("carregando").innerHTML =
@@ -82,6 +86,7 @@ async function iniciar() {
   document.querySelector("main").hidden = false;
   document.querySelector("nav.abas").hidden = false;
   mostrarAba(lerConfig("fluxo.app", { aba: "dados" }).aba);
+  comecarNuvem(retornoLogin);
   registrarServiceWorker();
 }
 

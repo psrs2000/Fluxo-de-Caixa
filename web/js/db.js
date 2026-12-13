@@ -447,8 +447,11 @@ export function importarLinhas(linhas, modo) {
 }
 
 // ── arquivo inteiro (levar/trazer do computador) ──────────────────────
-/** Substitui a base deste aparelho por um dados.db (da versão desktop ou daqui). */
-export function abrirArquivo(bytes) {
+/**
+ * Substitui a base deste aparelho por um dados.db (da versão desktop ou daqui).
+ * `origem` vai para quem acompanha as mudanças ("nuvem" = veio da sincronização).
+ */
+export function abrirArquivo(bytes, origem = "arquivo") {
   let novo;
   try {
     novo = new SQL.Database(new Uint8Array(bytes));
@@ -462,8 +465,11 @@ export function abrirArquivo(bytes) {
   db = novo;
   criarEsquema();
   migrarCadastros();
-  mudou(true);
+  mudou(true, origem);
 }
+
+/** O sql.js já carregado (para abrir outras cópias do arquivo, como na sincronização). */
+export const motor = () => SQL;
 
 export function exportarBytes() {
   return db.export();
@@ -474,7 +480,7 @@ export async function apagarTudo() {
   db = new SQL.Database();
   criarEsquema();
   await idbApagar();
-  mudou(true);
+  mudou(true, "apagar");
 }
 
 export function resumo() {
@@ -491,12 +497,14 @@ export function resumo() {
 }
 
 // ── gravação automática ───────────────────────────────────────────────
-function mudou(imediato = false) {
+// origem: undefined = alteração feita aqui; "arquivo" = abriu um dados.db;
+// "nuvem" = chegou pela sincronização; "apagar" = apagou os dados do aparelho
+function mudou(imediato = false, origem = undefined) {
   cache = null;
   clearTimeout(timerSalvar);
   if (imediato) salvarAgora();
   else timerSalvar = setTimeout(salvarAgora, 300);
-  for (const fn of ouvintes) fn();
+  for (const fn of ouvintes) fn(origem);
 }
 
 export async function salvarAgora() {

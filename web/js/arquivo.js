@@ -4,6 +4,7 @@
 import * as db from "./db.js";
 import { parseData, esc } from "./util.js";
 import { toast, registrarCopia } from "./ui.js";
+import { ativo as nuvemAtiva } from "./nuvem.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -149,7 +150,8 @@ async function abrirDb(input) {
     return;
   }
   const n = db.registros().length;
-  if (n && !confirm(`Isso SUBSTITUI os ${n} lançamentos deste aparelho pelos do arquivo “${arq.name}”. Continuar?\n\nDica: antes, use “Baixar cópia” se quiser guardar os atuais.`)) return;
+  const nuvem = nuvemAtiva() ? "\n\nCOM A SINCRONIZAÇÃO LIGADA, isso substitui também os dados do dados.db do OneDrive." : "";
+  if ((n || nuvem) && !confirm(`Isso SUBSTITUI os ${n} lançamentos deste aparelho pelos do arquivo “${arq.name}”. Continuar?${nuvem}\n\nDica: antes, use “Baixar cópia” se quiser guardar os atuais.`)) return;
   try {
     db.abrirArquivo(bytes);
     registrarCopia();      // a base veio de um arquivo que existe fora do aparelho
@@ -222,7 +224,7 @@ async function importarPlanilha(input) {
     const linhas = await lerPlanilha(arq);
     if (!linhas.length) { alert("A planilha está vazia."); return; }
     const aviso = modo === "substituir"
-      ? `ATENÇÃO: isso APAGA os ${db.registros().length} lançamentos deste aparelho e importa ${linhas.length} de “${arq.name}”. Continuar?`
+      ? `ATENÇÃO: isso APAGA os ${db.registros().length} lançamentos deste aparelho${nuvemAtiva() ? " (e do dados.db do OneDrive, porque a sincronização está ligada)" : ""} e importa ${linhas.length} de “${arq.name}”. Continuar?`
       : `Acrescentar ${linhas.length} lançamentos de “${arq.name}”?`;
     if (!confirm(aviso)) return;
     const n = db.importarLinhas(linhas, modo);
@@ -281,7 +283,8 @@ export function exportarCsv(regs, prefixo = "dados") {
 
 async function apagarTudo() {
   const n = db.registros().length;
-  if (!confirm(`Apagar TODOS os ${n} lançamentos deste aparelho? Isso não pode ser desfeito.`)) return;
+  const nuvem = nuvemAtiva() ? "\n\nA sincronização com o OneDrive será desligada; o arquivo do OneDrive NÃO é apagado." : "";
+  if (!confirm(`Apagar TODOS os ${n} lançamentos deste aparelho? Isso não pode ser desfeito.${nuvem}`)) return;
   if (!confirm("Tem certeza mesmo? Se não tiver uma cópia (dados.db), os dados serão perdidos.")) return;
   await db.apagarTudo();
   toast("Dados deste aparelho apagados.");

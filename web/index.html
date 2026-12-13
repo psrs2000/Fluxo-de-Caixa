@@ -32,6 +32,7 @@
 <body>
   <header class="topo">
     <h1>Fluxo de Caixa</h1>
+    <button id="nv-chip" type="button" class="nv-chip" hidden></button>
   </header>
 
   <div id="carregando" class="carregando">Carregando…</div>
@@ -39,6 +40,7 @@
   <main hidden>
     <!-- ── DADOS ───────────────────────────────────────────────────── -->
     <section id="aba-dados" class="aba">
+      <div id="d-nuvem" class="lembrete" hidden></div>
       <div id="d-ios" class="lembrete faixa-ios" hidden></div>
       <div id="d-lembrete" class="lembrete" hidden></div>
       <div id="d-backup" class="lembrete" hidden></div>
@@ -234,7 +236,7 @@
         <button id="a-apagar" type="button" class="botao perigo">🗑 Apagar todos os dados deste aparelho</button>
       </div>
 
-      <p class="sobre">Os dados ficam só neste aparelho; nada é enviado para a internet.</p>
+      <p class="sobre" id="a-sobre">Os dados ficam só neste aparelho; nada é enviado para a internet.</p>
     </section>
 
     <!-- ── MAIS (celular) ──────────────────────────────────────────── -->
@@ -245,7 +247,7 @@
         <button type="button" data-ir="arquivo"><span aria-hidden="true">💾</span>
           <b>Arquivo</b><small>Abrir, importar, exportar e fazer cópia dos dados</small></button>
         <button type="button" data-ir="config"><span aria-hidden="true">⚙️</span>
-          <b>Configurações</b><small>Avisos de data e lembrete de cópia</small></button>
+          <b>Configurações</b><small>Sincronização, senha, backup e avisos</small></button>
       </div>
     </section>
 
@@ -270,6 +272,29 @@
     <!-- ── CONFIGURAÇÕES ───────────────────────────────────────────── -->
     <section id="aba-config" class="aba" hidden>
       <button type="button" class="voltar" data-ir="mais">‹ Mais</button>
+      <div class="bloco" id="nv-bloco" hidden>
+        <h2>Sincronização com o OneDrive</h2>
+        <div id="nv-desligado">
+          <p>Use o <b>mesmo dados.db</b> no computador e no celular. O arquivo fica no seu OneDrive:
+            o programa do computador grava nele pela pasta do OneDrive, e este app grava cada alteração
+            direto na nuvem, na hora.</p>
+          <button type="button" id="nv-conectar" class="botao primario">☁️ Conectar ao OneDrive</button>
+          <p><small>Os dados vão direto deste aparelho para a sua conta Microsoft, sem passar por nenhum
+            outro servidor.</small></p>
+        </div>
+        <div id="nv-ligado" hidden>
+          <p id="nv-conta"></p>
+          <p id="nv-arquivo"></p>
+          <p id="nv-status"></p>
+          <div class="linha-botoes">
+            <button type="button" id="nv-agora">🔄 Sincronizar agora</button>
+            <button type="button" id="nv-trocar">📂 Trocar arquivo</button>
+          </div>
+          <p><small>Sem internet, as alterações ficam guardadas aqui e vão quando a conexão voltar. Se o
+            mesmo lançamento for alterado aqui e no computador ao mesmo tempo, fica a alteração feita aqui.</small></p>
+          <button type="button" id="nv-sair" class="b-leve nv-sair">Desconectar do OneDrive</button>
+        </div>
+      </div>
       <div class="bloco">
         <h2>Validação de datas</h2>
         <p>Ao salvar um lançamento, o app avisa se a data estiver muito longe de hoje
@@ -439,6 +464,39 @@
       <div class="linha-botoes">
         <button type="button" id="e-excel">📊 Excel</button>
         <button type="button" id="e-csv">📄 CSV</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ── escolher o dados.db no OneDrive ───────────────────────────────── -->
+  <dialog id="dlg-nv">
+    <form method="dialog" class="folha">
+      <header>
+        <h2>Escolha o dados.db</h2>
+        <button type="button" class="fechar" data-fechar aria-label="Fechar">✕</button>
+      </header>
+      <p class="dica">Abra as pastas até achar o <b>dados.db</b> que o programa do computador usa
+        (o caminho aparece lá em <i>Configurações → Banco de Dados</i>).</p>
+      <nav id="nv-trilha" class="nv-trilha"></nav>
+      <ul id="nv-itens" class="nv-itens"></ul>
+      <footer>
+        <button type="button" id="nv-criar">➕ Criar um dados.db nesta pasta com os dados deste aparelho</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- ── primeira vez: o que fazer com o que só existe neste aparelho ─────── -->
+  <dialog id="dlg-nv1">
+    <form method="dialog" class="folha">
+      <header>
+        <h2>Juntar com o OneDrive?</h2>
+        <button type="button" class="fechar" data-fechar aria-label="Fechar">✕</button>
+      </header>
+      <p id="nv1-texto" class="dica"></p>
+      <div class="nv1-opcoes">
+        <button value="juntar" class="primario"><b>Juntar</b><small id="nv1-juntar-txt"></small></button>
+        <button value="nuvem"><b>Ficar só com os do OneDrive</b><small id="nv1-nuvem-txt"></small></button>
+        <button value="" data-fechar>Cancelar</button>
       </div>
     </form>
   </dialog>

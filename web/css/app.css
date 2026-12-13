@@ -433,3 +433,37 @@ body.travado main, body.travado nav.abas, body.travado #toast { visibility: hidd
 .faixa-ios { background: #e3f2fd; border-color: #90caf9; }
 .faixa-ios .ico-comp { vertical-align: -3px; color: var(--azul); }
 .faixa-obs { font-size: 13px; color: #455a64; }
+
+/* ── sincronização (OneDrive) ───────────────────────────────────────── */
+.nv-chip {
+  margin-left: auto; border: 0; border-radius: 999px; padding: 4px 10px;
+  font-size: 12.5px; background: rgba(255, 255, 255, .18); color: #fff; white-space: nowrap;
+}
+.nv-chip.enviando { background: rgba(255, 255, 255, .28); }
+.nv-chip.alerta { background: #ffe082; color: #5d4037; }
+.nv-chip.erro { background: #ffcdd2; color: #b71c1c; font-weight: 600; }
+.nv-sair { margin-top: 6px; color: var(--neg); border-color: #ef9a9a; }
+.nv-trilha { font-size: 14px; color: var(--suave); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.nv-trilha button { border: 0; background: none; padding: 4px 2px; color: var(--azul); text-decoration: underline; }
+.nv-trilha b { color: var(--texto); }
+.nv-itens { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--linha); }
+.nv-itens li { border-bottom: 1px solid var(--linha); }
+.nv-itens li > button {
+  display: grid; grid-template-columns: 28px 1fr auto; align-items: center; column-gap: 8px;
+  width: 100%; padding: 12px 4px; border: 0; background: none; text-align: left; font-size: 16px;
+}
+.nv-itens .nv-arq { grid-template-rows: auto auto; }
+.nv-itens .nv-arq span { grid-row: span 2; }
+.nv-itens .nv-arq b { color: var(--azul); }
+.nv-itens small { color: var(--suave); font-size: 12.5px; }
+.nv-itens .seta { color: #b0bec5; font-size: 20px; }
+.nv-itens .nv-info { padding: 14px 4px; color: var(--suave); font-size: 14px; }
+.nv-itens .nv-info .botao { margin-top: 10px; }
+#nv-criar { flex: 1; }
+.nv1-opcoes { display: grid; gap: 8px; }
+.nv1-opcoes button {
+  display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 12px 14px;
+  border-radius: 10px; border: 1px solid #cfd8dc; background: #fff; font-size: 16px;
+}
+.nv1-opcoes small { font-size: 13px; font-weight: 400; opacity: .9; }
+.nv1-opcoes button[data-fechar] { align-items: center; color: var(--suave); }
