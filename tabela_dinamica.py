@@ -5,6 +5,8 @@ import datetime
 import re
 import hashlib
 import shutil
+import platform
+from collections import Counter
 
 try:
     import pandas as pd
@@ -31,7 +33,7 @@ from PyQt5.QtWidgets import (
     QScrollArea,
     QInputDialog, QDialog, QDialogButtonBox, QShortcut,
 )
-from PyQt5.QtCore import Qt, QSize, QSortFilterProxyModel, QDate
+from PyQt5.QtCore import Qt, QSize, QSortFilterProxyModel, QDate, QTimer
 from PyQt5.QtGui import QColor, QBrush, QFont, QKeySequence
 
 def _app_dir() -> str:
@@ -128,8 +130,146 @@ def _verificar_login() -> bool:
 #  BANCO DE DADOS
 # ═══════════════════════════════════════════════════════════
 
+# ── o arquivo pode mudar "por fora" ───────────────────────
+# Com o dados.db numa pasta da nuvem (Google Drive, OneDrive), o app da nuvem
+# troca o arquivo quando o celular (versão web) grava nele. O programa abre o
+# banco a cada operação e o fecha logo em seguida (assim a nuvem consegue trocar o
+# arquivo) e anota como o arquivo ficou depois de cada gravação sua: se ele
+# mudar sem ter sido o programa, a janela recarrega os dados
+# (MainWindow._vigiar_arquivo).
+
+_assinatura_propria = None   # (modificação, tamanho) depois da última gravação daqui
+_mudanca_de_fora = False     # notada ao abrir o banco para gravar
+
+
+def _assinatura_db():
+    try:
+        st = os.stat(DB_PATH)
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+def _anotar_gravacao_propria():
+    global _assinatura_propria
+    _assinatura_propria = _assinatura_db()
+
+
+def _marcar_arquivo_visto():
+    """O que está no arquivo agora já está na tela."""
+    global _mudanca_de_fora
+    _anotar_gravacao_propria()
+    _mudanca_de_fora = False
+
+
+class _Conexao(sqlite3.Connection):
+    """Conexão que, depois de gravar, anota a assinatura do arquivo."""
+
+    def commit(self):
+        super().commit()
+        if self.total_changes:
+            _anotar_gravacao_propria()
+
+    def close(self):
+        gravou = self.total_changes
+        super().close()
+        if gravou:
+            _anotar_gravacao_propria()
+
+
+def conectar():
+    """Abre o dados.db. Use sempre esta função (e feche a conexão logo depois)."""
+    global _mudanca_de_fora
+    if _assinatura_propria is not None and _assinatura_db() != _assinatura_propria:
+        _mudanca_de_fora = True     # mudou por fora desde a última vez: a tela precisa recarregar
+    return sqlite3.connect(DB_PATH, factory=_Conexao)
+
+
+# ── cópias de conflito da nuvem ───────────────────────────
+# Se o arquivo mudou aqui e na nuvem ao mesmo tempo (ex.: computador sem
+# internet enquanto o celular lançava), a nuvem guarda as duas versões: a
+# da nuvem fica como dados.db e a daqui ganha outro nome, ao lado dele.
+#   OneDrive:      "dados-NOMEDOPC.db" (ou "dados-NOMEDOPC-2.db")
+#   Google Drive:  "dados (1).db" ou um nome com "conflict"/"conflito"
+
+def _copias_de_conflito():
+    pasta = os.path.dirname(DB_PATH)
+    raiz, ext = os.path.splitext(os.path.basename(DB_PATH))
+    r, e = re.escape(raiz), re.escape(ext)
+    padroes = [
+        rf"^{r} \(\d+\){e}$",                         # dados (1).db
+        rf"^{r}.*confli(ct|t).*{e}$",                # dados (Conflict ...).db, dados_conflito.db
+    ]
+    pc = os.environ.get("COMPUTERNAME") or platform.node()
+    if pc:
+        padroes.append(rf"^{r}-{re.escape(pc)}(-\d+)?{e}$")
+    padrao = re.compile("|".join(f"(?:{p})" for p in padroes), re.IGNORECASE)
+    try:
+        nomes = os.listdir(pasta)
+    except OSError:
+        return []
+    principal = os.path.basename(DB_PATH).casefold()
+    return sorted(os.path.join(pasta, n) for n in nomes
+                  if n.casefold() != principal and padrao.match(n))
+
+
+def _chave_lancamento(r):
+    """Mesma data, categoria, sub, transação, descrição e valor = mesmo lançamento."""
+    data, cat, sub, tran, desc, valor = r
+    return ((data or "").strip(), (cat or "").strip().casefold(), (sub or "").strip().casefold(),
+            (tran or "").strip().casefold(), (desc or "").strip(), round((valor or 0) * 100))
+
+
+def lancamentos_so_na_copia(caminho_copia):
+    """Lançamentos da cópia que não estão no dados.db (repetidos contam quantas vezes aparecem)."""
+    sel = ("SELECT Data, Categoria, Sub_Categoria, Transacao, Descricao, Valor FROM registros"
+           " WHERE Ano IS NULL OR Ano != 1900 ORDER BY id")
+    con = conectar()
+    no_principal = Counter(_chave_lancamento(r) for r in con.execute(sel))
+    con.close()
+    copia = sqlite3.connect(caminho_copia)
+    try:
+        linhas = copia.execute(sel).fetchall()
+    finally:
+        copia.close()
+    extras = []
+    for r in linhas:
+        k = _chave_lancamento(r)
+        if no_principal[k]:
+            no_principal[k] -= 1
+        else:
+            extras.append(r)
+    return extras
+
+
+def trazer_lancamentos(linhas):
+    """Acrescenta lançamentos (Data, Categoria, Sub, Transação, Descrição, Valor) ao dados.db."""
+    con = conectar()
+    res = _ResolvedorCadastros(con)
+    for data, cat, sub, tran, desc, valor in linhas:
+        cat, cid = res.categoria(cat or "")
+        sub = res.subcategoria(sub or "", cid)
+        tran = res.transacao(tran or "")
+        mes, ano = _mes_ano(data or "")
+        con.execute(
+            "INSERT INTO registros (Data,Mes,Ano,Categoria,Sub_Categoria,Transacao,Descricao,Valor)"
+            " VALUES (?,?,?,?,?,?,?,?)", (data, mes, ano, cat, sub, tran, desc or "", valor or 0.0))
+    con.commit()
+    con.close()
+
+
+def guardar_copia_de_conflito(caminho_copia):
+    """Tira a cópia da pasta (vai para "backups"), para não ser oferecida de novo."""
+    pasta = os.path.join(os.path.dirname(DB_PATH), "backups")
+    os.makedirs(pasta, exist_ok=True)
+    destino = os.path.join(pasta, f"conflito_{datetime.datetime.now():%Y%m%d_%H%M%S}_"
+                                  f"{os.path.basename(caminho_copia)}")
+    shutil.move(caminho_copia, destino)
+    return destino
+
+
 def init_db():
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     con.execute("""
         CREATE TABLE IF NOT EXISTS registros (
             id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -180,7 +320,7 @@ def init_db():
 def _migrar_cadastros_do_historico():
     """Na 1ª vez que as tabelas de cadastro existirem vazias, recria os vínculos
     Categoria/Sub-Categoria/Transação a partir do que já foi usado nos lançamentos."""
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     n_cat = con.execute("SELECT COUNT(*) FROM categorias").fetchone()[0]
     if n_cat > 0:
         con.close()
@@ -216,21 +356,21 @@ def _migrar_cadastros_do_historico():
 # ═══════════════════════════════════════════════════════════
 
 def listar_categorias():
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     rows = con.execute("SELECT id, nome FROM categorias ORDER BY nome").fetchall()
     con.close()
     return rows
 
 
 def id_categoria_por_nome(nome):
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     row = con.execute("SELECT id FROM categorias WHERE nome=?", (nome,)).fetchone()
     con.close()
     return row[0] if row else None
 
 
 def inserir_categoria(nome: str):
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     try:
         con.execute("INSERT INTO categorias (nome) VALUES (?)", (nome.strip(),))
         con.commit()
@@ -243,7 +383,7 @@ def inserir_categoria(nome: str):
 
 def renomear_categoria(cid: int, novo_nome: str):
     novo_nome = novo_nome.strip()
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     old = con.execute("SELECT nome FROM categorias WHERE id=?", (cid,)).fetchone()[0]
     try:
         con.execute("UPDATE categorias SET nome=? WHERE id=?", (novo_nome, cid))
@@ -258,7 +398,7 @@ def renomear_categoria(cid: int, novo_nome: str):
 
 
 def excluir_categoria(cid: int):
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     nome = con.execute("SELECT nome FROM categorias WHERE id=?", (cid,)).fetchone()[0]
     n_uso = con.execute(
         "SELECT COUNT(*) FROM registros WHERE Categoria=?", (nome,)).fetchone()[0]
@@ -278,7 +418,7 @@ def excluir_categoria(cid: int):
 
 
 def listar_subcategorias(categoria_id: int):
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     rows = con.execute(
         "SELECT id, nome FROM subcategorias WHERE categoria_id=? ORDER BY nome",
         (categoria_id,)).fetchall()
@@ -287,7 +427,7 @@ def listar_subcategorias(categoria_id: int):
 
 
 def inserir_subcategoria(nome: str, categoria_id: int):
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     try:
         con.execute(
             "INSERT INTO subcategorias (nome, categoria_id) VALUES (?,?)",
@@ -302,7 +442,7 @@ def inserir_subcategoria(nome: str, categoria_id: int):
 
 def renomear_subcategoria(sid: int, novo_nome: str):
     novo_nome = novo_nome.strip()
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     old, categoria_id = con.execute(
         "SELECT nome, categoria_id FROM subcategorias WHERE id=?", (sid,)).fetchone()
     cat_nome = con.execute(
@@ -322,7 +462,7 @@ def renomear_subcategoria(sid: int, novo_nome: str):
 
 
 def excluir_subcategoria(sid: int):
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     nome, categoria_id = con.execute(
         "SELECT nome, categoria_id FROM subcategorias WHERE id=?", (sid,)).fetchone()
     cat_nome = con.execute(
@@ -340,14 +480,14 @@ def excluir_subcategoria(sid: int):
 
 
 def listar_transacoes():
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     rows = con.execute("SELECT id, nome FROM transacoes ORDER BY nome").fetchall()
     con.close()
     return rows
 
 
 def inserir_transacao(nome: str):
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     try:
         con.execute("INSERT INTO transacoes (nome) VALUES (?)", (nome.strip(),))
         con.commit()
@@ -360,7 +500,7 @@ def inserir_transacao(nome: str):
 
 def renomear_transacao(tid: int, novo_nome: str):
     novo_nome = novo_nome.strip()
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     old = con.execute("SELECT nome FROM transacoes WHERE id=?", (tid,)).fetchone()[0]
     try:
         con.execute("UPDATE transacoes SET nome=? WHERE id=?", (novo_nome, tid))
@@ -375,7 +515,7 @@ def renomear_transacao(tid: int, novo_nome: str):
 
 
 def excluir_transacao(tid: int):
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     nome = con.execute("SELECT nome FROM transacoes WHERE id=?", (tid,)).fetchone()[0]
     n_uso = con.execute(
         "SELECT COUNT(*) FROM registros WHERE Transacao=?", (nome,)).fetchone()[0]
@@ -444,7 +584,7 @@ def _parse_valor(raw) -> float:
 
 def inserir(row: dict):
     mes, ano = _mes_ano(row.get("Data", ""))
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     cur = con.execute(
         "INSERT INTO registros (Data,Mes,Ano,Categoria,Sub_Categoria,Transacao,Descricao,Valor)"
         " VALUES (?,?,?,?,?,?,?,?)",
@@ -459,7 +599,7 @@ def inserir(row: dict):
 
 def atualizar(rid, row: dict):
     mes, ano = _mes_ano(row.get("Data", ""))
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     con.execute(
         "UPDATE registros SET Data=?,Mes=?,Ano=?,Categoria=?,Sub_Categoria=?,"
         "Transacao=?,Descricao=?,Valor=? WHERE id=?",
@@ -479,7 +619,7 @@ def _inserir_dummy(con):
 
 
 def deletar(rid):
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     con.execute("DELETE FROM registros WHERE id=?", (rid,))
     con.commit()
     cur = con.execute("SELECT COUNT(*) FROM registros")
@@ -493,7 +633,7 @@ def inserir_registro(tup):
     """Reinsere um registro completo preservando o id (usado no 'Desfazer' de
     uma exclusão). tup = (id, Data, Mes, Ano, Categoria, Sub_Categoria,
     Transacao, Descricao, Valor)."""
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     con.execute(
         "INSERT OR REPLACE INTO registros "
         "(id,Data,Mes,Ano,Categoria,Sub_Categoria,Transacao,Descricao,Valor)"
@@ -505,7 +645,7 @@ def inserir_registro(tup):
 def restaurar_registro(tup):
     """Restaura todos os campos de um registro existente (usado no 'Desfazer'
     de uma edição). Mesma ordem de tupla de inserir_registro."""
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     con.execute(
         "UPDATE registros SET Data=?,Mes=?,Ano=?,Categoria=?,Sub_Categoria=?,"
         "Transacao=?,Descricao=?,Valor=? WHERE id=?",
@@ -515,7 +655,7 @@ def restaurar_registro(tup):
 
 
 def buscar_todos():
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     cur = con.execute("SELECT * FROM registros ORDER BY Data")
     rows = cur.fetchall()
     cols = [d[0] for d in cur.description]
@@ -525,7 +665,7 @@ def buscar_todos():
 
 def buscar_ultimo_registro():
     """Retorna o registro real (não dummy) mais recentemente inserido, ou None."""
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     cur = con.execute(
         "SELECT Data,Categoria,Sub_Categoria,Transacao FROM registros"
         " WHERE Ano != 1900 ORDER BY id DESC LIMIT 1")
@@ -537,7 +677,7 @@ def buscar_ultimo_registro():
 
 
 def apagar_banco():
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     con.execute("DELETE FROM registros")
     _inserir_dummy(con)
     con.commit()
@@ -663,7 +803,7 @@ def importar_df(df, modo: str):
     col_desc  = get("descrição", "descricao", "descrição")
     col_valor = get("valor")
 
-    con = sqlite3.connect(DB_PATH)
+    con = conectar()
     resolvedor = _ResolvedorCadastros(con)
     for _, r in df.iterrows():
         data_val = _normalizar_data(r[col_data]) if col_data else ""
@@ -1343,7 +1483,7 @@ class AbaForm(QWidget):
         antes = [r for r in self._all_rows if r[0] in rids_set]
         self._registrar_undo("lote", antes)
         # busca registro completo e substitui apenas os campos dirty
-        con = sqlite3.connect(DB_PATH)
+        con = conectar()
         for rid in rids:
             cur = con.execute(
                 "SELECT Data,Categoria,Sub_Categoria,Transacao,Descricao,Valor"
@@ -2104,6 +2244,160 @@ class AbaCategorias(QWidget):
 #  ABA TABELA DINÂMICA
 # ═══════════════════════════════════════════════════════════
 
+def abrir_janela_mostrar(parent, btn, nome, visiveis, ocultos, escondidos,
+                         ao_mudar, dica_extra="", rotulo=None):
+    """Janela "Mostrar itens" (Tabela Dinâmica e Dashboard).
+
+    Lógica da tela: MARCADO = aparece. Internamente o chamador guarda os
+    itens ESCONDIDOS (conjunto `escondidos`, alterado aqui): assim as
+    configurações salvas seguem valendo e itens novos (ex.: uma categoria
+    criada depois) já aparecem, sem precisar marcá-los.
+
+    visiveis  — itens que podem aparecer com a seleção atual
+    ocultos   — itens escondidos fora da seleção atual (listados no fim,
+                desmarcados, para poderem voltar a ser mostrados)
+    ao_mudar  — chamado após cada mudança (uma vez só em Marcar/Desmarcar
+                todos)
+    rotulo    — texto exibido para cada item (padrão: o próprio valor)
+    """
+    if rotulo is None:
+        rotulo = lambda s: s if s.strip() else "(em branco)"
+    excluidos = escondidos
+    pop = QFrame(parent, Qt.Popup)
+    pop.setAttribute(Qt.WA_DeleteOnClose)
+    pop.setFrameShape(QFrame.StyledPanel)
+    pop.setStyleSheet("QFrame#excl { background: palette(window); }")
+    pop.setObjectName("excl")
+    lay = QVBoxLayout(pop)
+    lay.setContentsMargins(8, 8, 8, 8)
+    lay.setSpacing(6)
+
+    lay.addWidget(QLabel(f"<b>Mostrar itens — {nome}</b>"))
+    dica = "Marque o que <b>deve aparecer</b>."
+    if dica_extra:
+        dica += "<br>" + dica_extra
+    lbl_dica = QLabel(dica)
+    lbl_dica.setStyleSheet("color:#555; font-size:11px;")
+    lay.addWidget(lbl_dica)
+
+    # botões no topo: sempre visíveis, por maior que seja a lista
+    linha_btn = QHBoxLayout()
+    b_marcar = QPushButton("Marcar todos")
+    b_desmarcar = QPushButton("Desmarcar todos")
+    linha_btn.addWidget(b_marcar)
+    linha_btn.addWidget(b_desmarcar)
+    lay.addLayout(linha_btn)
+
+    busca = QLineEdit()
+    busca.setPlaceholderText("Pesquisar…")
+    busca.setClearButtonEnabled(True)
+    lay.addWidget(busca)
+
+    interno = QWidget()
+    lay_int = QVBoxLayout(interno)
+    lay_int.setContentsMargins(2, 2, 2, 2)
+    lay_int.setSpacing(0)
+
+    estado = {"lote": False}
+    checks = []
+
+    def on_toggle(s, marcado):
+        if marcado:
+            excluidos.discard(s)     # marcado → mostra
+        else:
+            excluidos.add(s)         # desmarcado → esconde
+        if not estado["lote"]:
+            ao_mudar()
+
+    def novo_check(s):
+        chk = QCheckBox(rotulo(s))
+        chk.setStyleSheet("QCheckBox { padding:3px 6px; }")
+        chk.setChecked(s not in excluidos)
+        chk.toggled.connect(lambda m, s=s: on_toggle(s, m))
+        lay_int.addWidget(chk)
+        checks.append(chk)
+        return chk
+
+    for s in visiveis:
+        novo_check(s)
+    chk_ocultos = []
+    lbl_ocultos = None
+    if ocultos:
+        lbl_ocultos = QLabel("Escondidos, fora da seleção atual:")
+        lbl_ocultos.setStyleSheet(
+            "color:#777; font-size:11px; margin-top:6px;"
+            "border-top:1px solid #ccc; padding-top:4px;")
+        lay_int.addWidget(lbl_ocultos)
+        chk_ocultos = [novo_check(s) for s in ocultos]
+    if not checks:
+        vazio = QLabel("Nenhum item com os filtros atuais.")
+        vazio.setStyleSheet("color:#777; padding:6px;")
+        lay_int.addWidget(vazio)
+        b_marcar.setEnabled(False)
+        b_desmarcar.setEnabled(False)
+        busca.setEnabled(False)
+    lay_int.addStretch()
+
+    scroll = QScrollArea()
+    scroll.setWidget(interno)
+    scroll.setWidgetResizable(True)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    lay.addWidget(scroll)
+
+    def marcar(valor):
+        # com pesquisa ativa, vale só para os itens encontrados
+        estado["lote"] = True
+        try:
+            for chk in checks:
+                if not chk.isHidden():
+                    chk.setChecked(valor)
+        finally:
+            estado["lote"] = False
+        ao_mudar()
+    b_marcar.clicked.connect(lambda: marcar(True))
+    b_desmarcar.clicked.connect(lambda: marcar(False))
+
+    def filtrar(txt):
+        t = txt.strip().lower()
+        for chk in checks:
+            chk.setHidden(bool(t) and t not in chk.text().lower())
+        if lbl_ocultos is not None:
+            lbl_ocultos.setHidden(all(c.isHidden() for c in chk_ocultos))
+        b_marcar.setText("Marcar encontrados" if t else "Marcar todos")
+        b_desmarcar.setText("Desmarcar encontrados" if t else "Desmarcar todos")
+    busca.textChanged.connect(filtrar)
+
+    QShortcut(QKeySequence(Qt.Key_Escape), pop, pop.close)
+
+    # tamanho: cresce com a lista até ~55% da altura da tela; dali em
+    # diante a lista rola (os botões continuam no topo)
+    pos = btn.mapToGlobal(btn.rect().bottomLeft())
+    tela = QApplication.screenAt(pos) or QApplication.primaryScreen()
+    area = tela.availableGeometry()
+    interno.adjustSize()
+    barra = scroll.verticalScrollBar().sizeHint().width()
+    alt = min(interno.sizeHint().height() + 6, int(area.height() * 0.55))
+    # largura já prevendo o texto maior dos botões ("…encontrados"),
+    # para a janela não mudar de tamanho durante a pesquisa
+    fm = b_marcar.fontMetrics()
+    larg_btn = fm.horizontalAdvance("Desmarcar encontrados") + 24
+    for b in (b_marcar, b_desmarcar):
+        b.setMinimumWidth(larg_btn)
+    larg = min(max(interno.sizeHint().width() + barra + 8,
+                   2 * larg_btn + linha_btn.spacing(), 260), 560)
+    scroll.setFixedSize(larg, max(alt, 60))
+    pop.adjustSize()
+
+    # mantém a janela dentro da tela
+    x = min(pos.x(), area.right() - pop.width())
+    y = pos.y()
+    if y + pop.height() > area.bottom():
+        y = max(area.top(), area.bottom() - pop.height())
+    pop.move(max(area.left(), x), y)
+    pop.show()
+    busca.setFocus()
+
+
 ALL_DIM = ["Ano", "Mes", "Categoria", "Sub_Categoria", "Transacao", "Descricao"]
 
 class AbaPivot(QWidget):
@@ -2130,7 +2424,7 @@ class AbaPivot(QWidget):
         lay_str.addWidget(lbl("Linha 1 (grupo):"),    0, 0, Qt.AlignRight)
         self._row1 = combo(ALL_DIM, "Categoria")
         lay_str.addWidget(self._row1, 0, 1)
-        self._btn_excl1 = QPushButton("Excluir itens ▼")
+        self._btn_excl1 = QPushButton("Mostrar itens ▼")
         self._btn_excl1.setFixedWidth(130)
         self._btn_excl1.clicked.connect(lambda: self._abrir_menu_exclusao(1))
         lay_str.addWidget(self._btn_excl1, 0, 2)
@@ -2138,7 +2432,7 @@ class AbaPivot(QWidget):
         lay_str.addWidget(lbl("Linha 2 (subgrupo):"), 0, 3, Qt.AlignRight)
         self._row2 = combo(["(nenhuma)"] + ALL_DIM, "Descricao")
         lay_str.addWidget(self._row2, 0, 4)
-        self._btn_excl2 = QPushButton("Excluir itens ▼")
+        self._btn_excl2 = QPushButton("Mostrar itens ▼")
         self._btn_excl2.setFixedWidth(130)
         self._btn_excl2.clicked.connect(lambda: self._abrir_menu_exclusao(2))
         lay_str.addWidget(self._btn_excl2, 0, 5)
@@ -2478,151 +2772,21 @@ class AbaPivot(QWidget):
             restrito = True
         visiveis = sorted({str(v) for v in base[campo].dropna().unique()},
                           key=self._ordem_item)
-        # itens já excluídos que não aparecem com a seleção atual: continuam
-        # listados (marcados) para que possam ser desmarcados
+        # itens escondidos que não aparecem com a seleção atual: continuam
+        # listados (desmarcados) para que possam voltar a ser mostrados
         na_base = {str(v) for v in df[campo].dropna().unique()}
         ocultos = sorted((excluidos & na_base) - set(visiveis),
                          key=self._ordem_item)
 
-        pop = QFrame(self, Qt.Popup)
-        pop.setAttribute(Qt.WA_DeleteOnClose)
-        pop.setFrameShape(QFrame.StyledPanel)
-        pop.setStyleSheet("QFrame#excl { background: palette(window); }")
-        pop.setObjectName("excl")
-        lay = QVBoxLayout(pop)
-        lay.setContentsMargins(8, 8, 8, 8)
-        lay.setSpacing(6)
-
-        lay.addWidget(QLabel(f"<b>Excluir itens — {campo}</b>"))
-        dica = "Marque o que <b>não</b> deve aparecer na tabela."
-        if restrito:
-            dica += ("<br>Mostrando só os itens dos grupos que estão "
-                     "na tabela (Linha 1).")
-        lbl_dica = QLabel(dica)
-        lbl_dica.setStyleSheet("color:#555; font-size:11px;")
-        lay.addWidget(lbl_dica)
-
-        # botões no topo: sempre visíveis, por maior que seja a lista
-        linha_btn = QHBoxLayout()
-        b_marcar = QPushButton("Marcar todos")
-        b_desmarcar = QPushButton("Desmarcar todos")
-        linha_btn.addWidget(b_marcar)
-        linha_btn.addWidget(b_desmarcar)
-        lay.addLayout(linha_btn)
-
-        busca = QLineEdit()
-        busca.setPlaceholderText("Pesquisar…")
-        busca.setClearButtonEnabled(True)
-        lay.addWidget(busca)
-
-        interno = QWidget()
-        lay_int = QVBoxLayout(interno)
-        lay_int.setContentsMargins(2, 2, 2, 2)
-        lay_int.setSpacing(0)
-
-        estado = {"lote": False}
-        checks = []
-
-        def on_toggle(s, marcado):
-            if marcado:
-                excluidos.add(s)
-            else:
-                excluidos.discard(s)
-            if not estado["lote"]:
-                self._gerar()
-
-        def novo_check(s):
-            chk = QCheckBox(s if s.strip() else "(em branco)")
-            chk.setStyleSheet("QCheckBox { padding:3px 6px; }")
-            chk.setChecked(s in excluidos)
-            chk.toggled.connect(lambda m, s=s: on_toggle(s, m))
-            lay_int.addWidget(chk)
-            checks.append(chk)
-            return chk
-
-        for s in visiveis:
-            novo_check(s)
-        chk_ocultos = []
-        lbl_ocultos = None
-        if ocultos:
-            lbl_ocultos = QLabel("Já excluídos, fora da seleção atual:")
-            lbl_ocultos.setStyleSheet(
-                "color:#777; font-size:11px; margin-top:6px;"
-                "border-top:1px solid #ccc; padding-top:4px;")
-            lay_int.addWidget(lbl_ocultos)
-            chk_ocultos = [novo_check(s) for s in ocultos]
-        if not checks:
-            vazio = QLabel("Nenhum item com os filtros atuais.")
-            vazio.setStyleSheet("color:#777; padding:6px;")
-            lay_int.addWidget(vazio)
-            b_marcar.setEnabled(False)
-            b_desmarcar.setEnabled(False)
-            busca.setEnabled(False)
-        lay_int.addStretch()
-
-        scroll = QScrollArea()
-        scroll.setWidget(interno)
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        lay.addWidget(scroll)
-
-        def marcar(valor):
-            # com pesquisa ativa, vale só para os itens encontrados
-            estado["lote"] = True
-            try:
-                for chk in checks:
-                    if not chk.isHidden():
-                        chk.setChecked(valor)
-            finally:
-                estado["lote"] = False
-            self._gerar()
-        b_marcar.clicked.connect(lambda: marcar(True))
-        b_desmarcar.clicked.connect(lambda: marcar(False))
-
-        def filtrar(txt):
-            t = txt.strip().lower()
-            for chk in checks:
-                chk.setHidden(bool(t) and t not in chk.text().lower())
-            if lbl_ocultos is not None:
-                lbl_ocultos.setHidden(all(c.isHidden() for c in chk_ocultos))
-            b_marcar.setText("Marcar encontrados" if t else "Marcar todos")
-            b_desmarcar.setText("Desmarcar encontrados" if t else "Desmarcar todos")
-        busca.textChanged.connect(filtrar)
-
-        QShortcut(QKeySequence(Qt.Key_Escape), pop, pop.close)
-
-        # tamanho: cresce com a lista até ~55% da altura da tela; dali em
-        # diante a lista rola (os botões continuam no topo)
-        pos = btn.mapToGlobal(btn.rect().bottomLeft())
-        tela = QApplication.screenAt(pos) or QApplication.primaryScreen()
-        area = tela.availableGeometry()
-        interno.adjustSize()
-        barra = scroll.verticalScrollBar().sizeHint().width()
-        alt = min(interno.sizeHint().height() + 6, int(area.height() * 0.55))
-        # largura já prevendo o texto maior dos botões ("…encontrados"),
-        # para a janela não mudar de tamanho durante a pesquisa
-        fm = b_marcar.fontMetrics()
-        larg_btn = fm.horizontalAdvance("Desmarcar encontrados") + 24
-        for b in (b_marcar, b_desmarcar):
-            b.setMinimumWidth(larg_btn)
-        larg = min(max(interno.sizeHint().width() + barra + 8,
-                       2 * larg_btn + linha_btn.spacing(), 260), 560)
-        scroll.setFixedSize(larg, max(alt, 60))
-        pop.adjustSize()
-
-        # mantém a janela dentro da tela
-        x = min(pos.x(), area.right() - pop.width())
-        y = pos.y()
-        if y + pop.height() > area.bottom():
-            y = max(area.top(), area.bottom() - pop.height())
-        pop.move(max(area.left(), x), y)
-        pop.show()
-        busca.setFocus()
+        abrir_janela_mostrar(
+            self, btn, campo, visiveis, ocultos, excluidos, self._gerar,
+            dica_extra=("Listando só os itens dos grupos marcados na Linha 1."
+                        if restrito else ""))
 
     def _aplicar_filtros_relatorio(self, df):
         """Aplica os Filtros de Relatório (Ano, Mês, Categoria, Transação,
         Sub-Categoria, período e positivos/negativos). Usado ao gerar a
-        tabela e ao montar as listas de "Excluir itens"."""
+        tabela e ao montar as listas de "Mostrar itens"."""
         if self._f_ano.currentText()  != "(todos)":
             df = df[df["Ano"] == int(self._f_ano.currentText())]
         mes_sel = self._f_mes.currentText()
@@ -2967,6 +3131,9 @@ class AbaDashboard(QWidget):
     def __init__(self):
         super().__init__()
         self._cfg_aplicado = False
+        # itens escondidos pelo "Mostrar itens", por dimensão (ex.:
+        # {"Categoria": {"Investimentos"}}). Valem para a Dashboard inteira.
+        self._ocultos = {d: set() for d in self.DIMS}
         self._build()
         self._restaurar_config()
 
@@ -3008,6 +3175,12 @@ class AbaDashboard(QWidget):
         flt.addWidget(self._dt_ate)
 
         flt.addStretch()
+        # aviso: com itens ocultos, os cartões NÃO mostram o total completo
+        self._lbl_aviso_ocultos = QLabel("")
+        self._lbl_aviso_ocultos.setStyleSheet(
+            "color:#E65100; font-weight:bold; padding:2px 6px;")
+        self._lbl_aviso_ocultos.setVisible(False)
+        flt.addWidget(self._lbl_aviso_ocultos)
         root.addLayout(flt)
 
         # ── cartões de resumo ─────────────────────────────
@@ -3025,7 +3198,24 @@ class AbaDashboard(QWidget):
         tabelas_row = QHBoxLayout()
         tabelas_row.setSpacing(14)
         self._paineis = []
-        for dim_def, tipo_def in self.DEFAULTS:
+        self._lbl_titulos = []
+        self._btn_mostrar = []
+        for i_painel, (dim_def, tipo_def) in enumerate(self.DEFAULTS):
+            coluna = QVBoxLayout()
+            coluna.setSpacing(2)
+            cab = QHBoxLayout()
+            lbl_titulo = QLabel(dim_def)
+            btn_mostrar = QPushButton("Mostrar itens ▼")
+            btn_mostrar.clicked.connect(
+                lambda _, i=i_painel: self._abrir_mostrar(i))
+            cab.addWidget(lbl_titulo)
+            cab.addSpacing(12)
+            cab.addWidget(btn_mostrar)
+            cab.addStretch()
+            coluna.addLayout(cab)
+            self._lbl_titulos.append(lbl_titulo)
+            self._btn_mostrar.append(btn_mostrar)
+
             grp = QGroupBox()
             lay = QVBoxLayout(grp)
             lay.setSpacing(4)
@@ -3055,7 +3245,8 @@ class AbaDashboard(QWidget):
 
             tbl = self._make_table()
             lay.addWidget(tbl)
-            tabelas_row.addWidget(grp)
+            coluna.addWidget(grp, 1)
+            tabelas_row.addLayout(coluna)
             self._paineis.append((grp, cb_dim, cb_tipo, tbl))
         root.addLayout(tabelas_row, 1)
 
@@ -3124,6 +3315,8 @@ class AbaDashboard(QWidget):
                 {"dim": cb_dim.currentText(), "tipo": cb_tipo.currentText()}
                 for _, cb_dim, cb_tipo, _ in self._paineis
             ],
+            "ocultos": {d: sorted(esc) for d, esc in self._ocultos.items()
+                        if esc},
         }})
 
     def _restaurar_config(self):
@@ -3131,6 +3324,9 @@ class AbaDashboard(QWidget):
         if not cfg:
             return
         self._cfg_pendente = cfg
+        for d, itens in (cfg.get("ocultos") or {}).items():
+            if d in self._ocultos:
+                self._ocultos[d] = set(itens)
         paineis_cfg = cfg.get("paineis", [])
         for (grp, cb_dim, cb_tipo, tbl), pcfg in zip(self._paineis, paineis_cfg):
             cb_dim.blockSignals(True); cb_tipo.blockSignals(True)
@@ -3190,6 +3386,11 @@ class AbaDashboard(QWidget):
             de  = self._dt_de.date().toPyDate()
             ate = self._dt_ate.date().toPyDate()
             df = df[(df["_DataDT"].dt.date >= de) & (df["_DataDT"].dt.date <= ate)]
+        # base do período (antes do "Mostrar itens"), usada pelas listas
+        self._df_periodo = df
+        # tira os itens escondidos: valem para a Dashboard inteira
+        df = self._aplicar_ocultos(df)
+        self._atualizar_indicadores_ocultos()
 
         entradas = df[df["Valor"] > 0]["Valor"].sum()
         saidas   = df[df["Valor"] < 0]["Valor"].sum()
@@ -3205,16 +3406,17 @@ class AbaDashboard(QWidget):
             f"font-size:20px;font-weight:bold;color:{cor_sal};border:none;")
         self._card_sal._lbl.setText(fmt_valor(saldo))
 
-        for grp, cb_dim, cb_tipo, tbl in self._paineis:
+        for i_painel, (grp, cb_dim, cb_tipo, tbl) in enumerate(self._paineis):
             dim_nome = cb_dim.currentText()
             dim_col  = self.DIMS[dim_nome]
+            lbl_titulo = self._lbl_titulos[i_painel]
             if dim_nome in self.DIMS_TEMPORAIS:
-                grp.setTitle(dim_nome)
+                lbl_titulo.setText(dim_nome)
                 self._set_colunas_temporais(tbl, dim_nome)
                 self._fill_tabela_temporal(tbl, df, dim_col, dim_nome)
             else:
                 tipo = cb_tipo.currentText()
-                grp.setTitle(f"{dim_nome}  —  {tipo}")
+                lbl_titulo.setText(f"{dim_nome}  —  {tipo}")
                 self._set_colunas_tipo(tbl, dim_nome)
                 self._fill_tabela(tbl, df, dim_col, dim_nome, tipo)
 
@@ -3228,6 +3430,109 @@ class AbaDashboard(QWidget):
                 f"{fmt_valor(row['Valor'])}")
         else:
             self._lbl_maior.setText("")
+
+    # ── "Mostrar itens" (vale para a Dashboard inteira) ───
+    @staticmethod
+    def _chave(col, v):
+        """Texto que identifica um item (Mês/Ano como inteiro: '10', '2026')."""
+        if col in ("Mes", "Ano"):
+            try:
+                return str(int(float(v)))
+            except (TypeError, ValueError):
+                return str(v)
+        return str(v)
+
+    def _dims_ativas(self):
+        """Dimensões exibidas em algum painel, sem repetir. Só elas filtram:
+        assim nada fica escondido por um painel que nem está na tela."""
+        dims = []
+        for _, cb_dim, _, _ in self._paineis:
+            d = cb_dim.currentText()
+            if d not in dims:
+                dims.append(d)
+        return dims
+
+    def _aplicar_ocultos(self, df, exceto=None):
+        for d in self._dims_ativas():
+            if d == exceto or not self._ocultos.get(d):
+                continue
+            col = self.DIMS[d]
+            chaves = df[col].map(lambda v, c=col: self._chave(c, v))
+            df = df[~chaves.isin(self._ocultos[d])]
+        return df
+
+    def _ocultos_existentes(self, d):
+        """Itens escondidos da dimensão d que existem na base."""
+        esc = self._ocultos.get(d) or set()
+        if not esc or not hasattr(self, "_df_full"):
+            return set()
+        col = self.DIMS[d]
+        na_base = {self._chave(col, v) for v in self._df_full[col].dropna().unique()}
+        return esc & na_base
+
+    def _atualizar_indicadores_ocultos(self):
+        """Botões mostram quantos itens estão escondidos e a barra de
+        filtros avisa que os totais não incluem esses itens."""
+        resumo = []
+        for i, (_, cb_dim, _, _) in enumerate(self._paineis):
+            d = cb_dim.currentText()
+            n = len(self._ocultos_existentes(d))
+            btn = self._btn_mostrar[i]
+            if n:
+                btn.setText(f"Mostrar itens ({n} oculto{'s' if n > 1 else ''}) ▼")
+                btn.setStyleSheet("QPushButton { color:#E65100; font-weight:bold; }")
+            else:
+                btn.setText("Mostrar itens ▼")
+                btn.setStyleSheet("")
+        for d in self._dims_ativas():
+            itens = sorted(self._ocultos_existentes(d), key=AbaPivot._ordem_item)
+            if itens:
+                if self.DIMS[d] == "Mes":
+                    itens = [self._rotulo_mes(s) for s in itens]
+                resumo.append(f"{d}: " + ", ".join(itens))
+        self._lbl_aviso_ocultos.setVisible(bool(resumo))
+        if resumo:
+            self._lbl_aviso_ocultos.setText(
+                "⚠ Há itens ocultos — os totais não os incluem")
+            self._lbl_aviso_ocultos.setToolTip("\n".join(resumo))
+
+    @staticmethod
+    def _rotulo_mes(s):
+        try:
+            return f"{int(s)} – {NOMES_MESES.get(int(s), '')}"
+        except ValueError:
+            return s
+
+    def _abrir_mostrar(self, i):
+        if not hasattr(self, "_df_periodo"):
+            return
+        _, cb_dim, cb_tipo, _ = self._paineis[i]
+        d   = cb_dim.currentText()
+        col = self.DIMS[d]
+        # lista o que este painel pode mostrar: período + escolhas dos
+        # OUTROS painéis (+ Saídas/Entradas, quando o painel usa)
+        base = self._aplicar_ocultos(self._df_periodo, exceto=d)
+        if d not in self.DIMS_TEMPORAIS:
+            if cb_tipo.currentText() == "Saídas":
+                base = base[base["Valor"] < 0]
+            else:
+                base = base[base["Valor"] > 0]
+        visiveis = sorted({self._chave(col, v) for v in base[col].dropna().unique()},
+                          key=AbaPivot._ordem_item)
+        esc = self._ocultos.setdefault(d, set())
+        ocultos = sorted(self._ocultos_existentes(d) - set(visiveis),
+                         key=AbaPivot._ordem_item)
+        dica = "Vale para a Dashboard inteira (cartões e painéis)."
+        if any(self._ocultos.get(o) for o in self._dims_ativas() if o != d):
+            dica += "<br>Listando só o que sobra com as escolhas dos outros painéis."
+        abrir_janela_mostrar(
+            self, self._btn_mostrar[i], d, visiveis, ocultos, esc,
+            self._ao_mudar_ocultos, dica_extra=dica,
+            rotulo=self._rotulo_mes if col == "Mes" else None)
+
+    def _ao_mudar_ocultos(self):
+        self._preencher()
+        self._salvar_config()
 
     def _fill_tabela_temporal(self, tbl, df, col, dim_nome):
         tbl.setRowCount(0)
@@ -3887,6 +4192,59 @@ class AbaConfiguracoes(QWidget):
         self._ed_backup_dir.setText(pasta)
 
 
+class DialogoConflito(QDialog):
+    """Mostra os lançamentos que só existem na cópia de conflito da nuvem
+    e deixa escolher quais trazer para o dados.db."""
+
+    def __init__(self, caminho_copia, linhas, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Cópia de conflito da nuvem")
+        self.resize(780, 460)
+        self._linhas = linhas
+        lay = QVBoxLayout(self)
+        n = len(linhas)
+        txt = QLabel(
+            f"A nuvem (Google Drive ou OneDrive) encontrou duas versões diferentes do dados.db — "
+            f"provavelmente o arquivo "
+            f"foi alterado aqui e em outro aparelho ao mesmo tempo (por exemplo, com este computador "
+            f"sem internet). Ela guardou a outra versão como "
+            f"<b>{os.path.basename(caminho_copia)}</b>.<br><br>"
+            f"{'Este lançamento está' if n == 1 else f'Estes {n} lançamentos estão'} só nessa cópia. "
+            f"Marque o que deve ser trazido para o dados.db:")
+        txt.setWordWrap(True)
+        lay.addWidget(txt)
+        cab = ["Data", "Categoria", "Sub-Categoria", "Transação", "Descrição", "Valor"]
+        self._tab = QTableWidget(n, len(cab))
+        self._tab.setHorizontalHeaderLabels(cab)
+        self._tab.verticalHeader().setVisible(False)
+        self._tab.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        for i, r in enumerate(linhas):
+            for j, v in enumerate(r):
+                it = QTableWidgetItem(fmt_valor(v) if j == 5 else str(v or ""))
+                if j == 0:
+                    it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+                    it.setCheckState(Qt.Checked)
+                if j == 5:
+                    it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                self._tab.setItem(i, j, it)
+        self._tab.resizeColumnsToContents()
+        self._tab.horizontalHeader().setStretchLastSection(True)
+        lay.addWidget(self._tab, 1)
+        obs = QLabel("A cópia vai para a pasta “backups”, ao lado do dados.db, e não é oferecida de novo.")
+        obs.setStyleSheet("color:#607d8b;")
+        lay.addWidget(obs)
+        bts = QDialogButtonBox()
+        self._bt_trazer = bts.addButton("Trazer os marcados", QDialogButtonBox.AcceptRole)
+        bts.addButton("Agora não", QDialogButtonBox.RejectRole)
+        bts.accepted.connect(self.accept)
+        bts.rejected.connect(self.reject)
+        lay.addWidget(bts)
+
+    def marcados(self):
+        return [self._linhas[i] for i in range(self._tab.rowCount())
+                if self._tab.item(i, 0).checkState() == Qt.Checked]
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -3927,6 +4285,16 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(tabs)
         self.statusBar().showMessage("Pronto")
 
+        # vigia o dados.db: com ele na nuvem, o celular pode alterá-lo
+        _marcar_arquivo_visto()
+        self._sig_vista = None
+        self._conflitos_adiados = set()
+        self._voltas = 0
+        self._vigia = QTimer(self)
+        self._vigia.timeout.connect(self._vigiar_arquivo)
+        self._vigia.start(2000)
+        QTimer.singleShot(1500, self._procurar_copias_de_conflito)
+
     def closeEvent(self, event):
         maximizado = self.isMaximized()
         if maximizado:
@@ -3952,12 +4320,79 @@ class MainWindow(QMainWindow):
             self._aba_tendencias.atualizar()
 
     def _refresh_tudo(self):
-        """Recarrega todas as abas após troca de banco de dados."""
+        """Recarrega todas as abas (troca de banco, ou o arquivo mudou por fora)."""
         self._aba_form._carregar()
         self._aba_categorias.recarregar()
         self._aba_pivot._gerar()
         self._aba_dash.atualizar()
         self._aba_tendencias.atualizar()
+        _marcar_arquivo_visto()
+
+    def _vigiar_arquivo(self):
+        """A cada 2 s: se o dados.db mudou sem ter sido este programa (a nuvem
+        trazendo o que foi feito no celular), recarrega as abas."""
+        self._voltas += 1
+        if self._voltas % 15 == 0:
+            self._procurar_copias_de_conflito()
+        sig = _assinatura_db()
+        if sig is None:
+            return                      # a nuvem pode estar trocando o arquivo
+        if sig == _assinatura_propria and not _mudanca_de_fora:
+            self._sig_vista = None
+            return
+        if sig != self._sig_vista:      # espera o arquivo parar de mudar
+            self._sig_vista = sig
+            return
+        if QApplication.activeModalWidget() is not None:
+            return                      # não recarrega por baixo de uma janela aberta
+        try:
+            con = sqlite3.connect(DB_PATH, timeout=1)
+            con.execute("SELECT COUNT(*) FROM registros").fetchone()
+            con.close()
+        except sqlite3.Error:
+            return                      # ainda sendo gravado: tenta na próxima
+        self._sig_vista = None
+        self._refresh_tudo()
+        self.statusBar().showMessage(
+            f"Dados atualizados às {datetime.datetime.now():%H:%M}: o dados.db foi alterado "
+            "em outro aparelho.", 15000)
+        self._procurar_copias_de_conflito()
+
+    def _procurar_copias_de_conflito(self):
+        if QApplication.activeModalWidget() is not None:
+            return
+        for copia in _copias_de_conflito():
+            if copia in self._conflitos_adiados:
+                continue
+            try:
+                extras = lancamentos_so_na_copia(copia)
+            except sqlite3.Error:
+                continue                # ainda não dá para ler: tenta depois
+            if not extras:
+                try:
+                    guardar_copia_de_conflito(copia)
+                    self.statusBar().showMessage(
+                        f"A nuvem criou {os.path.basename(copia)}, mas não havia nada novo nela: "
+                        "guardada na pasta backups.", 15000)
+                except OSError:
+                    self._conflitos_adiados.add(copia)
+                continue
+            dlg = DialogoConflito(copia, extras, self)
+            if dlg.exec_() != QDialog.Accepted:
+                self._conflitos_adiados.add(copia)     # pergunta de novo na próxima abertura
+                continue
+            marcados = dlg.marcados()
+            if marcados:
+                trazer_lancamentos(marcados)
+            try:
+                guardar_copia_de_conflito(copia)
+            except OSError:
+                self._conflitos_adiados.add(copia)
+            self._refresh_tudo()
+            QMessageBox.information(
+                self, "Cópia de conflito",
+                f"{len(marcados)} lançamento(s) trazido(s) para o dados.db.\n\n"
+                "A cópia foi guardada na pasta backups.")
 
 
 # ═══════════════════════════════════════════════════════════
