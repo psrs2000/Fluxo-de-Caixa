@@ -6,6 +6,14 @@ import re
 import hashlib
 import shutil
 import platform
+import json
+import secrets
+import subprocess
+import threading
+import http.server
+import tempfile
+import time
+from html import escape as html_escape
 from collections import Counter
 
 try:
@@ -33,8 +41,8 @@ from PyQt5.QtWidgets import (
     QScrollArea,
     QInputDialog, QDialog, QDialogButtonBox, QShortcut,
 )
-from PyQt5.QtCore import Qt, QSize, QSortFilterProxyModel, QDate, QTimer
-from PyQt5.QtGui import QColor, QBrush, QFont, QKeySequence
+from PyQt5.QtCore import Qt, QSize, QSortFilterProxyModel, QDate, QTimer, QObject, pyqtSignal, QUrl
+from PyQt5.QtGui import QColor, QBrush, QFont, QKeySequence, QDesktopServices
 
 def _app_dir() -> str:
     """Retorna a pasta do .exe (quando compilado) ou do .py (em desenvolvimento)."""
@@ -266,6 +274,490 @@ def guardar_copia_de_conflito(caminho_copia):
                                   f"{os.path.basename(caminho_copia)}")
     shutil.move(caminho_copia, destino)
     return destino
+
+
+# ═══════════════════════════════════════════════════════════
+#  CELULAR: SINCRONIZAÇÃO PELO TAILSCALE (sem nuvem no meio)
+# ═══════════════════════════════════════════════════════════
+# O celular (versão web, no navegador) usa o MESMO dados.db deste computador.
+# O programa atende em 127.0.0.1:8765 (só este computador alcança) e o
+# Tailscale ("tailscale serve") publica esse endereço com HTTPS, apenas para
+# os aparelhos da conta Tailscale da pessoa: https://<computador>.<rede>.ts.net
+#
+# O celular baixa o arquivo, junta as alterações dele (igual faz com o Google
+# Drive) e devolve — só se o arquivo aqui ainda for a versão que ele juntou
+# (If-Match); se mudou no meio-tempo, recebe 412 e junta de novo. Cada
+# aparelho precisa do código de pareamento mostrado em Configurações.
+
+PORTA_CELULAR = 8765
+_LETRAS_CODIGO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"     # sem 0/O, 1/I: fácil de digitar
+_TABELAS_FLUXO = ("registros", "categorias", "subcategorias", "transacoes")
+_MAX_RECEBIDO = 200 * 1024 * 1024
+
+
+def _novo_codigo_celular():
+    c = "".join(secrets.choice(_LETRAS_CODIGO) for _ in range(8))
+    return f"{c[:4]}-{c[4:]}"
+
+
+def _normalizar_codigo(c):
+    return re.sub(r"[^0-9A-Z]", "", (c or "").upper())
+
+
+def _nome_do_computador():
+    return os.environ.get("COMPUTERNAME") or platform.node() or "computador"
+
+
+def _id_do_banco():
+    """Identifica o arquivo em uso: se o programa trocar de dados.db, o celular percebe."""
+    caminho = os.path.normcase(os.path.abspath(DB_PATH))
+    return "pc-" + hashlib.sha1(caminho.encode("utf-8")).hexdigest()[:12]
+
+
+def _versao_bytes(dados):
+    return hashlib.sha256(dados).hexdigest()[:32]
+
+
+def _ler_banco():
+    """Bytes do dados.db, lidos com o banco travado para leitura (nenhuma gravação no meio)."""
+    con = sqlite3.connect(DB_PATH, timeout=10)
+    try:
+        con.execute("BEGIN")
+        con.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()
+        with open(DB_PATH, "rb") as f:
+            dados = f.read()
+        con.rollback()
+    finally:
+        con.close()
+    return dados
+
+
+def _meta_banco(dados):
+    """O que o celular precisa saber do arquivo (no mesmo formato das nuvens)."""
+    v = _versao_bytes(dados)
+    try:
+        modificado = datetime.datetime.fromtimestamp(
+            os.path.getmtime(DB_PATH), datetime.timezone.utc).isoformat()
+    except OSError:
+        modificado = ""
+    pc = _nome_do_computador()
+    return {"id": _id_do_banco(), "nome": os.path.basename(DB_PATH), "pasta": False,
+            "versao": v, "cTag": v, "tamanho": len(dados), "modificado": modificado,
+            "computador": pc, "caminho": f"{pc} › {os.path.dirname(os.path.abspath(DB_PATH))}"}
+
+
+def _ler_com_meta():
+    dados = _ler_banco()
+    return dados, _meta_banco(dados)
+
+
+def _copia_antes_do_celular(n_novo):
+    """Guarda o dados.db atual em backups/ antes de o celular trocá-lo: uma vez
+    por dia, e sempre que a troca levaria muitos lançamentos embora."""
+    pasta = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "backups")
+    try:
+        con = sqlite3.connect(DB_PATH, timeout=5)
+        n_atual = con.execute("SELECT COUNT(*) FROM registros").fetchone()[0]
+        con.close()
+    except sqlite3.Error:
+        n_atual = 0
+    try:
+        existentes = sorted(f for f in os.listdir(pasta)
+                            if f.startswith("antes_do_celular_") and f.endswith(".db"))
+    except OSError:
+        existentes = []
+    recente = bool(existentes) and (
+        time.time() - os.path.getmtime(os.path.join(pasta, existentes[-1])) < 24 * 3600)
+    caiu = n_atual - n_novo > max(10, n_atual // 5)
+    if recente and not caiu:
+        return
+    os.makedirs(pasta, exist_ok=True)
+    destino = os.path.join(pasta, f"antes_do_celular_{datetime.datetime.now():%Y%m%d_%H%M%S}.db")
+    n = 2
+    while os.path.exists(destino):
+        destino = os.path.join(pasta, f"antes_do_celular_{datetime.datetime.now():%Y%m%d_%H%M%S}_{n}.db")
+        n += 1
+    src = sqlite3.connect(DB_PATH, timeout=5)
+    dst = sqlite3.connect(destino)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    existentes = sorted(f for f in os.listdir(pasta)
+                        if f.startswith("antes_do_celular_") and f.endswith(".db"))
+    for antigo in existentes[:-5]:
+        try:
+            os.remove(os.path.join(pasta, antigo))
+        except OSError:
+            pass
+
+
+def _gravar_banco_recebido(dados):
+    """Troca o conteúdo do dados.db pelo que veio do celular, depois de conferir
+    que é um banco do Fluxo de Caixa inteiro. Grava pelo próprio SQLite (com
+    diário): se o computador desligar no meio, o arquivo antigo é recuperado."""
+    b = bytearray(dados)
+    if len(b) < 100 or bytes(b[:16]) != b"SQLite format 3\x00":
+        raise ValueError("o arquivo recebido não é um banco de dados SQLite.")
+    if b[18] == 2 or b[19] == 2:          # modo WAL: aqui o banco usa o modo normal
+        b[18] = b[19] = 1
+    fd, tmp = tempfile.mkstemp(prefix="fluxo_celular_", suffix=".db")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(b)
+        src = sqlite3.connect(tmp)
+        try:
+            if src.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                raise ValueError("o arquivo recebido está danificado.")
+            tabelas = {r[0] for r in src.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+            faltam = [t for t in _TABELAS_FLUXO if t not in tabelas]
+            if faltam:
+                raise ValueError("o arquivo recebido não é um dados.db do Fluxo de Caixa "
+                                 f"(faltam as tabelas {', '.join(faltam)}).")
+            n_novo = src.execute("SELECT COUNT(*) FROM registros").fetchone()[0]
+            try:
+                _copia_antes_do_celular(n_novo)
+            except (OSError, sqlite3.Error):
+                pass
+            dst = sqlite3.connect(DB_PATH, timeout=5)
+            try:
+                src.backup(dst)
+            finally:
+                dst.close()
+        finally:
+            src.close()
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+def _aparelho(user_agent):
+    ua = user_agent or ""
+    for chave, nome in (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"),
+                        ("Windows", "Windows"), ("Macintosh", "Mac"), ("Linux", "Linux")):
+        if chave in ua:
+            return nome
+    return "um aparelho"
+
+
+class _AtendeCelular(http.server.BaseHTTPRequestHandler):
+    """Os pedidos do celular. Cada um roda num fio próprio; o que mexe no banco
+    é feito no fio da tela (como tudo o mais do programa), um de cada vez."""
+    servidor = None                 # o _ServidorCelular dono deste atendente
+    server_version = "FluxoDeCaixa"
+    sys_version = ""
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _cors(self):
+        origem = self.headers.get("Origin")
+        if origem:
+            self.send_header("Access-Control-Allow-Origin", origem)
+            self.send_header("Vary", "Origin")
+        self.send_header("Access-Control-Allow-Methods", "GET, PUT, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers",
+                         "authorization, content-type, if-match, x-banco")
+        self.send_header("Access-Control-Expose-Headers", "ETag, X-Versao, X-Banco")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.send_header("Access-Control-Max-Age", "600")
+
+    def _responder(self, status, corpo=None, tipo="application/json; charset=utf-8", extra=None):
+        if corpo is None:
+            dados = b""
+        elif isinstance(corpo, (bytes, bytearray)):
+            dados = bytes(corpo)
+        elif isinstance(corpo, str):
+            dados = corpo.encode("utf-8")
+        else:
+            dados = json.dumps(corpo, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self._cors()
+        self.send_header("Cache-Control", "no-store")
+        if dados:
+            self.send_header("Content-Type", tipo)
+        self.send_header("Content-Length", str(len(dados)))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if dados:
+            self.wfile.write(dados)
+
+    def _autorizado(self):
+        s = self.servidor
+        agora = time.monotonic()
+        with s.trava:
+            s.falhas = [t for t in s.falhas if agora - t < 600]
+            if len(s.falhas) >= 20:
+                self._responder(429, {"erro": "Muitas tentativas com o código errado. "
+                                              "Espere alguns minutos."})
+                return False
+        dado = self.headers.get("Authorization") or ""
+        tk = _normalizar_codigo(dado[7:] if dado[:7].lower() == "bearer " else "")
+        if s.codigo and secrets.compare_digest(tk, s.codigo):
+            s.contato.emit(_aparelho(self.headers.get("User-Agent")))
+            return True
+        with s.trava:
+            s.falhas.append(agora)
+        self._responder(401, {"erro": "Código de pareamento errado."})
+        return False
+
+    def _erro_interno(self, e):
+        if isinstance(e, TimeoutError) or (isinstance(e, sqlite3.OperationalError)
+                                           and "locked" in str(e)):
+            self._responder(503, {"erro": "O programa do computador está ocupado; "
+                                          "tente de novo daqui a pouco."})
+        else:
+            self._responder(500, {"erro": f"Erro no computador: {e}"})
+
+    def do_OPTIONS(self):
+        self._responder(204)
+
+    def do_GET(self):
+        caminho = self.path.split("?")[0]
+        if caminho in ("/", "/index.html"):
+            self._responder(200, _PAGINA_CELULAR, "text/html; charset=utf-8")
+            return
+        if caminho not in ("/ping", "/meta", "/dados.db"):
+            self._responder(404, {"erro": "Endereço desconhecido."})
+            return
+        if not self._autorizado():
+            return
+        if caminho == "/ping":
+            self._responder(200, {"ok": True, "app": "fluxo-de-caixa", "api": 1,
+                                  "computador": _nome_do_computador()})
+            return
+        try:
+            dados, meta = self.servidor.na_tela(_ler_com_meta)
+        except Exception as e:
+            self._erro_interno(e)
+            return
+        if caminho == "/meta":
+            self._responder(200, meta)
+        else:
+            self._responder(200, dados, "application/octet-stream",
+                            {"ETag": f'"{meta["versao"]}"', "X-Versao": meta["versao"],
+                             "X-Banco": meta["id"]})
+
+    def do_PUT(self):
+        if self.path.split("?")[0] != "/dados.db":
+            self._responder(404, {"erro": "Endereço desconhecido."})
+            return
+        if not self._autorizado():
+            return
+        try:
+            n = int(self.headers.get("Content-Length") or -1)
+        except ValueError:
+            n = -1
+        if n <= 0 or n > _MAX_RECEBIDO:
+            self._responder(413 if n > 0 else 411, {"erro": "Tamanho do arquivo inválido."})
+            return
+        dados = self.rfile.read(n)
+        if len(dados) != n:
+            self._responder(400, {"erro": "O envio foi interrompido."})
+            return
+        esperado = (self.headers.get("If-Match") or "").strip()
+        if esperado.startswith("W/"):
+            esperado = esperado[2:]
+        esperado = esperado.strip('"')
+        if not esperado:
+            self._responder(428, {"erro": "Falta a versão (If-Match)."})
+            return
+        banco = (self.headers.get("X-Banco") or "").strip()
+        s = self.servidor
+        try:
+            status, corpo = s.na_tela(lambda: s.receber(dados, esperado, banco), espera=60)
+        except ValueError as e:
+            self._responder(400, {"erro": f"O computador recusou o arquivo: {e}"})
+            return
+        except Exception as e:
+            self._erro_interno(e)
+            return
+        extra = {"ETag": f'"{corpo["versao"]}"'} if status == 200 else None
+        self._responder(status, corpo, extra=extra)
+
+
+_PAGINA_CELULAR = """<!doctype html><html lang="pt-BR"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluxo de Caixa</title>
+<body style="font-family:system-ui,sans-serif;max-width:32em;margin:2em auto;padding:0 1em;line-height:1.5">
+<h1 style="font-size:1.3em">🖥️ Fluxo de Caixa — este computador</h1>
+<p>✅ O celular chegou ao computador pelo Tailscale.</p>
+<p>Este endereço é usado pela versão web do Fluxo de Caixa: no app, vá em
+<b>Configurações → Sincronização → Conectar ao computador</b> e digite este endereço
+e o código de pareamento que aparece no programa do computador
+(<i>Configurações → Celular</i>).</p>
+</body></html>"""
+
+
+class _ServidorHTTP(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    # no Windows, "reuse" deixaria dois programas abertos dividirem a mesma porta
+    allow_reuse_address = os.name != "nt"
+
+
+class _ServidorCelular(QObject):
+    """Atende o celular (pelo Tailscale) em 127.0.0.1:PORTA_CELULAR."""
+    _pedido = pyqtSignal(object)
+    contato = pyqtSignal(str)     # aparelho que acabou de falar com o computador ("iPhone")
+    gravou = pyqtSignal()         # o celular trocou o dados.db
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._pedido.connect(self._executar, Qt.QueuedConnection)
+        self._srv = None
+        self.codigo = ""
+        self.falhas = []          # horários das tentativas com código errado
+        self.trava = threading.Lock()
+
+    @property
+    def rodando(self):
+        return self._srv is not None
+
+    def _executar(self, pedido):
+        fn, pronto, caixa = pedido
+        try:
+            caixa["r"] = fn()
+        except Exception as e:
+            caixa["e"] = e
+        pronto.set()
+
+    def na_tela(self, fn, espera=30):
+        """Roda fn no fio da tela (onde o programa mexe no banco) e espera o resultado."""
+        pronto, caixa = threading.Event(), {}
+        self._pedido.emit((fn, pronto, caixa))
+        if not pronto.wait(espera):
+            raise TimeoutError("o programa está ocupado")
+        if "e" in caixa:
+            raise caixa["e"]
+        return caixa["r"]
+
+    def receber(self, dados, esperado, banco):
+        """(no fio da tela) Grava o arquivo do celular, se ele partiu da versão atual."""
+        if banco and banco != _id_do_banco():
+            return 404, {"erro": "O programa do computador agora usa outro dados.db.",
+                         "banco": _id_do_banco()}
+        atual, meta = _ler_com_meta()
+        if esperado != meta["versao"]:
+            return 412, {"erro": "O dados.db mudou no computador.", **meta}
+        _gravar_banco_recebido(dados)
+        _, meta = _ler_com_meta()
+        QTimer.singleShot(0, self.gravou.emit)   # a tela recarrega depois da resposta
+        return 200, meta
+
+    def iniciar(self, codigo):
+        """Começa a atender. Dá OSError se a porta estiver ocupada."""
+        self.codigo = _normalizar_codigo(codigo)
+        if self._srv:
+            return
+        atendente = type("Atende", (_AtendeCelular,), {"servidor": self})
+        srv = _ServidorHTTP(("127.0.0.1", PORTA_CELULAR), atendente)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self._srv = srv
+
+    def parar(self):
+        srv, self._srv = self._srv, None
+        if srv:
+            srv.shutdown()
+            srv.server_close()
+
+
+def _achar_tailscale():
+    for c in (shutil.which("tailscale"), r"C:\Program Files\Tailscale\tailscale.exe",
+              "/Applications/Tailscale.app/Contents/MacOS/Tailscale"):
+        if c and os.path.exists(c):
+            return c
+    return None
+
+
+class _Tailscale(QObject):
+    """Roda a linha de comando do Tailscale sem travar a tela."""
+    publicado = pyqtSignal(str)   # endereço https:// publicado
+    link = pyqtSignal(str)        # falta ligar o HTTPS na conta: abrir este link
+    falhou = pyqtSignal(str, str) # tipo ("nao-instalado", "desligado", "sem-nome", "erro"), detalhe
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._proc = None
+
+    @staticmethod
+    def _flags():
+        return 0x08000000 if os.name == "nt" else 0     # CREATE_NO_WINDOW: sem janela preta
+
+    def _rodar(self, ts, *args, timeout=20):
+        return subprocess.run([ts, *args], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=timeout, creationflags=self._flags())
+
+    def publicar(self):
+        threading.Thread(target=self._publicar, daemon=True).start()
+
+    def despublicar(self):
+        self.cancelar()
+        ts = _achar_tailscale()
+        if ts:
+            threading.Thread(target=lambda: self._tentar(
+                lambda: self._rodar(ts, "serve", "--https=443", "off")), daemon=True).start()
+
+    def cancelar(self):
+        p, self._proc = self._proc, None
+        if p and p.poll() is None:
+            try:
+                p.kill()
+            except OSError:
+                pass
+
+    @staticmethod
+    def _tentar(fn):
+        try:
+            fn()
+        except Exception:
+            pass
+
+    def _publicar(self):
+        ts = _achar_tailscale()
+        if not ts:
+            self.falhou.emit("nao-instalado", "")
+            return
+        try:
+            st = json.loads(self._rodar(ts, "status", "--json").stdout or "{}")
+        except Exception as e:
+            self.falhou.emit("erro", str(e))
+            return
+        if st.get("BackendState") != "Running":
+            self.falhou.emit("desligado", st.get("BackendState") or "")
+            return
+        nome = ((st.get("Self") or {}).get("DNSName") or "").rstrip(".")
+        if not nome:
+            self.falhou.emit("sem-nome", "")
+            return
+        self.cancelar()
+        try:
+            p = subprocess.Popen([ts, "serve", "--bg", str(PORTA_CELULAR)],
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                 encoding="utf-8", errors="replace", creationflags=self._flags())
+        except OSError as e:
+            self.falhou.emit("erro", str(e))
+            return
+        self._proc = p
+        saida, avisou = [], False
+        for linha in p.stdout:
+            saida.append(linha)
+            m = re.search(r"https://login\.tailscale\.com/\S+", linha)
+            if m and not avisou:
+                avisou = True
+                self.link.emit(m.group(0))      # espera a pessoa ligar o HTTPS
+        p.wait()
+        if self._proc is not p:
+            return                               # cancelado
+        self._proc = None
+        if p.returncode == 0:
+            self.publicado.emit(f"https://{nome}")
+        else:
+            self.falhou.emit("erro", "".join(saida).strip()[-500:] or f"código {p.returncode}")
 
 
 def init_db():
@@ -3971,11 +4463,22 @@ class AbaTendencias(QWidget):
 #  ABA CONFIGURAÇÕES
 # ═══════════════════════════════════════════════════════════
 
+def _rotulo(texto):
+    """Texto explicativo que quebra a linha conforme a largura da janela."""
+    lbl = QLabel(texto)
+    lbl.setWordWrap(True)
+    return lbl
+
+
 class AbaConfiguracoes(QWidget):
 
-    def __init__(self, on_db_trocado=None):
+    def __init__(self, on_db_trocado=None, on_celular_gravou=None):
         super().__init__()
         self._on_db_trocado = on_db_trocado
+        self._servidor = _ServidorCelular(self)
+        self._tailscale = _Tailscale(self)
+        if on_celular_gravou:
+            self._servidor.gravou.connect(on_celular_gravou)
         self._build()
 
     def _build(self):
@@ -3991,6 +4494,9 @@ class AbaConfiguracoes(QWidget):
         lay_db.addWidget(self._ed_db_path, 1)
         lay_db.addWidget(_btn("Procurar...", "#1565C0", self._procurar_banco, 110))
         root.addWidget(grp_db)
+
+        # ── Celular (Tailscale) ─────────────────────────────
+        root.addWidget(self._montar_celular())
 
         # ── Senha de acesso ─────────────────────────────────
         grp_senha = QGroupBox("Senha de Acesso ao Programa")
@@ -4034,7 +4540,7 @@ class AbaConfiguracoes(QWidget):
         row_pasta.addWidget(_btn("Escolher pasta...", "#1565C0", self._escolher_pasta_backup, 140))
         lay_backup.addLayout(row_pasta)
 
-        lay_backup.addWidget(QLabel(
+        lay_backup.addWidget(_rotulo(
             "Mantém automaticamente os 10 backups mais recentes (os mais antigos "
             "são apagados)."))
         root.addWidget(grp_backup)
@@ -4042,7 +4548,7 @@ class AbaConfiguracoes(QWidget):
         # ── Validação de datas (aba Dados) ────────────────────
         grp_dt = QGroupBox("Validação de datas (aba Dados)")
         lay_dt = QVBoxLayout(grp_dt)
-        lay_dt.addWidget(QLabel(
+        lay_dt.addWidget(_rotulo(
             "Ao salvar um lançamento, o programa avisa se a data digitada estiver "
             "muito longe de hoje (ajuda a pegar erros como o ano trocado)."))
         cfg = cfg_load()
@@ -4071,7 +4577,7 @@ class AbaConfiguracoes(QWidget):
         # ── Desempenho da aba Dados ──────────────────────────
         grp_perf = QGroupBox("Desempenho (aba Dados)")
         lay_perf = QVBoxLayout(grp_perf)
-        lay_perf.addWidget(QLabel(
+        lay_perf.addWidget(_rotulo(
             "Para a tela continuar rápida mesmo com muitos lançamentos, a aba Dados "
             "exibe apenas os mais recentes. Os filtros e as somas continuam usando "
             "a base inteira; para ver tudo, use Exportar XLSX/CSV."))
@@ -4090,6 +4596,171 @@ class AbaConfiguracoes(QWidget):
         root.addWidget(grp_perf)
 
         root.addStretch()
+
+    # ── celular (sincronização pelo Tailscale) ────────────
+    def _montar_celular(self):
+        grp = QGroupBox("Celular — sincronização pelo Tailscale")
+        lay = QVBoxLayout(grp)
+        txt = _rotulo(
+            "O celular (versão web do Fluxo de Caixa) usa o mesmo dados.db deste computador, "
+            "sem Google Drive: os dois conversam direto pelo Tailscale, com o programa aberto aqui. "
+            "Precisa do Tailscale instalado e ligado no computador e no celular, com a mesma conta "
+            "(veja o manual).")
+        lay.addWidget(txt)
+
+        cfg = cfg_load()
+        self._chk_celular = QCheckBox("Permitir que o celular sincronize com este computador")
+        self._chk_celular.setChecked(bool(cfg.get("celular_ligado")))
+        self._chk_celular.toggled.connect(self._toggle_celular)
+        lay.addWidget(self._chk_celular)
+
+        self._box_celular = QWidget()
+        form = QFormLayout(self._box_celular)
+        form.setContentsMargins(0, 0, 0, 0)
+        r_end = QHBoxLayout()
+        self._ed_celular_end = QLineEdit(cfg.get("celular_endereco", ""))
+        self._ed_celular_end.setReadOnly(True)
+        self._ed_celular_end.setPlaceholderText("(aparece quando o Tailscale publicar o endereço)")
+        r_end.addWidget(self._ed_celular_end, 1)
+        r_end.addWidget(_btn("Copiar", "#1565C0", self._copiar_endereco, 90))
+        form.addRow("Endereço:", r_end)
+        r_cod = QHBoxLayout()
+        self._lbl_celular_cod = QLabel()
+        self._lbl_celular_cod.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._lbl_celular_cod.setStyleSheet(
+            "font-family: Consolas, 'Courier New', monospace; font-size: 15pt; "
+            "font-weight: bold; letter-spacing: 2px; color:#0d47a1;")
+        r_cod.addWidget(self._lbl_celular_cod)
+        r_cod.addSpacing(12)
+        r_cod.addWidget(_btn("Novo código", "#6A1B9A", self._novo_codigo, 120))
+        r_cod.addStretch()
+        form.addRow("Código:", r_cod)
+        self._lbl_celular_sit = QLabel()
+        self._lbl_celular_sit.setWordWrap(True)
+        self._lbl_celular_sit.setTextFormat(Qt.RichText)
+        self._lbl_celular_sit.linkActivated.connect(self._link_celular)
+        form.addRow("Situação:", self._lbl_celular_sit)
+        self._lbl_celular_contato = QLabel("—")
+        form.addRow("Último contato:", self._lbl_celular_contato)
+        lay.addWidget(self._box_celular)
+
+        self._servidor.contato.connect(self._contato_celular)
+        self._tailscale.publicado.connect(self._ts_publicado)
+        self._tailscale.link.connect(self._ts_link)
+        self._tailscale.falhou.connect(self._ts_falhou)
+        self._ts_ok = False
+        self._box_celular.setVisible(self._chk_celular.isChecked())
+        if self._chk_celular.isChecked():
+            QTimer.singleShot(0, self._ligar_celular)
+        return grp
+
+    def _codigo_celular(self):
+        cod = cfg_load().get("celular_codigo")
+        if not cod or len(_normalizar_codigo(cod)) < 8:
+            cod = _novo_codigo_celular()
+            cfg_save({"celular_codigo": cod})
+        return cod
+
+    def _situacao_celular(self, html, cor="#424242"):
+        self._lbl_celular_sit.setText(f"<span style='color:{cor}'>{html}</span>")
+
+    def _toggle_celular(self, ligado):
+        cfg_save({"celular_ligado": bool(ligado)})
+        self._box_celular.setVisible(ligado)
+        if ligado:
+            self._ligar_celular()
+        else:
+            self._servidor.parar()
+            self._tailscale.despublicar()
+            self._ts_ok = False
+            self._lbl_celular_contato.setText("—")
+
+    def _ligar_celular(self):
+        cod = self._codigo_celular()
+        self._lbl_celular_cod.setText(cod)
+        try:
+            self._servidor.iniciar(cod)
+        except OSError:
+            self._situacao_celular(
+                f"⚠️ A porta {PORTA_CELULAR} deste computador já está em uso. O programa está aberto "
+                "duas vezes (ou o teste_tailscale.py está rodando)? Feche o outro e "
+                "<a href='#tentar'>tente de novo</a>.", "#c62828")
+            return
+        self._ts_ok = False
+        self._situacao_celular("⏳ Conferindo o Tailscale…")
+        self._tailscale.publicar()
+
+    def _ts_publicado(self, endereco):
+        if not self._chk_celular.isChecked():
+            return
+        self._ts_ok = True
+        self._ed_celular_end.setText(endereco)
+        cfg_save({"celular_endereco": endereco})
+        self._situacao_celular(
+            "✅ Pronto. No celular, abra o Fluxo de Caixa (versão web), vá em <b>Configurações → "
+            "Sincronização → Conectar ao computador</b> e digite o endereço e o código acima. "
+            "Deixe o programa aberto: o celular só sincroniza enquanto ele está aberto.", "#1b5e20")
+
+    def _ts_link(self, url):
+        if not self._chk_celular.isChecked():
+            return
+        self._situacao_celular(
+            "⚠️ Falta ligar o HTTPS na sua conta Tailscale (é só uma vez): "
+            f"<a href='{url}'>clique aqui</a>, entre na conta e confirme. "
+            "Depois disso, esta tela fica pronta sozinha.", "#e65100")
+
+    def _ts_falhou(self, tipo, detalhe):
+        if not self._chk_celular.isChecked():
+            return
+        tentar = " <a href='#tentar'>Tentar de novo</a>"
+        if tipo == "nao-instalado":
+            msg = ("⚠️ O Tailscale não está instalado neste computador. Instale-o "
+                   "(<a href='https://tailscale.com/download'>tailscale.com/download</a>), "
+                   "entre com a mesma conta do celular e" + tentar.lower() + ".")
+        elif tipo == "desligado":
+            msg = ("⚠️ O Tailscale está desligado (ou sem conta) neste computador. Ligue-o pelo "
+                   "ícone perto do relógio e entre na sua conta." + tentar)
+        elif tipo == "sem-nome":
+            msg = ("⚠️ O Tailscale não informou o nome deste computador. Confira, no painel do "
+                   "Tailscale (DNS), se o <b>MagicDNS</b> está ligado." + tentar)
+        else:
+            msg = ("⚠️ O Tailscale não publicou o endereço: "
+                   f"<i>{html_escape(detalhe)}</i><br>Se a mensagem fala de permissão (\"Access "
+                   "denied\"), abra o Prompt de Comando como administrador e rode "
+                   f"<b>tailscale serve --bg {PORTA_CELULAR}</b> uma vez." + tentar)
+        self._situacao_celular(msg, "#c62828")
+
+    def _link_celular(self, url):
+        if url == "#tentar":
+            self._ligar_celular()
+        else:
+            QDesktopServices.openUrl(QUrl(url))
+
+    def _contato_celular(self, aparelho):
+        self._lbl_celular_contato.setText(
+            f"{aparelho} às {datetime.datetime.now():%H:%M:%S}")
+
+    def _copiar_endereco(self):
+        end = self._ed_celular_end.text()
+        if end:
+            QApplication.clipboard().setText(end)
+
+    def _novo_codigo(self):
+        resp = QMessageBox.question(
+            self, "Novo código",
+            "Trocar o código de pareamento?\n\nOs celulares já conectados vão pedir o código "
+            "novo para continuar sincronizando.", QMessageBox.Yes | QMessageBox.No)
+        if resp != QMessageBox.Yes:
+            return
+        cod = _novo_codigo_celular()
+        cfg_save({"celular_codigo": cod})
+        self._lbl_celular_cod.setText(cod)
+        self._servidor.codigo = _normalizar_codigo(cod)
+
+    def encerrar(self):
+        """Ao fechar o programa."""
+        self._servidor.parar()
+        self._tailscale.cancelar()
 
     # ── banco de dados ────────────────────────────────────
     def _procurar_banco(self):
@@ -4271,7 +4942,12 @@ class MainWindow(QMainWindow):
         self._aba_pivot      = AbaPivot()
         self._aba_dash       = AbaDashboard()
         self._aba_tendencias = AbaTendencias()
-        self._aba_config     = AbaConfiguracoes(on_db_trocado=self._refresh_tudo)
+        self._aba_config     = AbaConfiguracoes(on_db_trocado=self._refresh_tudo,
+                                                on_celular_gravou=self._celular_gravou)
+        rolagem_config = QScrollArea()
+        rolagem_config.setWidgetResizable(True)
+        rolagem_config.setFrameShape(QFrame.NoFrame)
+        rolagem_config.setWidget(self._aba_config)
 
         tabs.addTab(self._aba_form,       "  Dados  ")
         tabs.addTab(self._aba_import,     "  Importar  ")
@@ -4279,7 +4955,7 @@ class MainWindow(QMainWindow):
         tabs.addTab(self._aba_pivot,      "  Tabela Dinâmica  ")
         tabs.addTab(self._aba_dash,       "  Dashboard  ")
         tabs.addTab(self._aba_tendencias, "  Médias  ")
-        tabs.addTab(self._aba_config,     "  Configurações  ")
+        tabs.addTab(rolagem_config,       "  Configurações  ")
         tabs.currentChanged.connect(self._on_tab)
 
         self.setCentralWidget(tabs)
@@ -4306,6 +4982,7 @@ class MainWindow(QMainWindow):
             "x":          self.x(),
             "y":          self.y(),
         }})
+        self._aba_config.encerrar()
         fazer_backup_automatico()
         event.accept()
 
@@ -4327,6 +5004,15 @@ class MainWindow(QMainWindow):
         self._aba_dash.atualizar()
         self._aba_tendencias.atualizar()
         _marcar_arquivo_visto()
+
+    def _celular_gravou(self):
+        """O celular acabou de mandar o dados.db (pelo Tailscale): mostra o que chegou."""
+        if QApplication.activeModalWidget() is not None:
+            return                      # o vigia recarrega quando a janela fechar
+        self._sig_vista = None
+        self._refresh_tudo()
+        self.statusBar().showMessage(
+            f"Dados atualizados às {datetime.datetime.now():%H:%M}: vieram do celular.", 15000)
 
     def _vigiar_arquivo(self):
         """A cada 2 s: se o dados.db mudou sem ter sido este programa (a nuvem
