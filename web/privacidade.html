@@ -22,7 +22,7 @@
 <body>
 <header>
   <h1>Política de privacidade — Fluxo de Caixa</h1>
-  <p class="data">Atualizada em 13 de dezembro de 2026.</p>
+  <p class="data">Atualizada em 14 de dezembro de 2026.</p>
 </header>
 
 <p>O <b>Fluxo de Caixa</b> é um aplicativo pessoal e de código aberto para controlar gastos e entradas
@@ -54,6 +54,19 @@
   seguem a <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de Dados
   do Usuário dos Serviços de API do Google</a>, incluindo os requisitos de Uso Limitado.</p>
 
+<h2>Sincronização direta com o computador, pelo Tailscale (opcional)</h2>
+<p>Em vez de uma nuvem, o app pode conversar direto com o programa Fluxo de Caixa no <b>seu</b> computador,
+  pela rede privada do <a href="https://tailscale.com/">Tailscale</a> (instalado por você no celular e no
+  computador, com a sua conta). O <code>dados.db</code> vai do aparelho para o computador e volta, com conexão
+  criptografada (HTTPS, dentro da rede criptografada do Tailscale), e só os aparelhos da sua conta Tailscale
+  alcançam o endereço do computador.</p>
+<ul>
+  <li>O endereço e o código de pareamento ficam guardados só no seu aparelho.</li>
+  <li>O Tailscale organiza a conexão entre os aparelhos, mas não recebe o conteúdo do arquivo. O nome do
+    computador aparece no endereço (e, por causa do certificado HTTPS, em registros públicos de certificados),
+    não os dados.</li>
+</ul>
+
 <h2>O que o app não faz</h2>
 <ul>
   <li>Não tem anúncios, não mede o uso, não usa cookies de rastreamento.</li>
@@ -65,7 +78,8 @@
 <ul>
   <li><b>Dados do aparelho:</b> Arquivo → “Apagar todos os dados deste aparelho”.</li>
   <li><b>Sincronização:</b> Configurações → “Desconectar”. O arquivo na nuvem continua lá; para apagá-lo,
-    apague o <code>dados.db</code> no próprio Google Drive ou OneDrive.</li>
+    apague o <code>dados.db</code> no próprio Google Drive ou OneDrive. No computador, desmarque
+    “Permitir que o celular sincronize” em Configurações → Celular.</li>
   <li><b>Permissão do Google:</b> pode ser retirada a qualquer momento em
     <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>
 </ul>
@@ -79,7 +93,8 @@
 <p lang="en">Fluxo de Caixa is a personal, open-source cash-flow app. Your entries stay on your device; the app
   has no server and sends nothing to its author or to third parties. If you turn on sync, the app talks
   directly from your device to your own Google Drive or OneDrive to store and read the file
-  <code>dados.db</code>. On Google Drive it requests only the <code>drive.file</code> scope (access limited to
+  <code>dados.db</code>, or, through your own Tailscale network, directly with the desktop program on your
+  computer (no cloud involved). On Google Drive it requests only the <code>drive.file</code> scope (access limited to
   files the app created or you opened with it) and reads your account name and e-mail only to display them.
   Access tokens are stored only on your device. No ads, analytics, tracking cookies, or data sharing or
   selling. The app's use and transfer of information received from Google APIs adheres to the

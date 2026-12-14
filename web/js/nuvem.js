@@ -1,10 +1,14 @@
-// Sincronização com a nuvem: o MESMO dados.db no computador e no celular.
+// Sincronização: o MESMO dados.db no computador e no celular.
 //
 // O arquivo fica no Google Drive ou no OneDrive da pessoa. O programa do
 // computador grava nele pela pasta da nuvem (o próprio app da nuvem leva
 // cada alteração para lá); aqui, cada alteração é enviada na hora, direto
 // para a nuvem. Ao abrir o app, ao voltar para ele e de tempos em tempos,
 // ele confere se o arquivo mudou lá e traz a versão nova.
+//
+// Ou, sem nuvem: o app fala direto com o programa do computador, pelo
+// Tailscale (js/computador.js). Para o motor abaixo, o computador é só mais
+// uma "nuvem", com um arquivo só.
 //
 // Se os dois lados mudaram (ex.: celular sem internet), as alterações daqui
 // são aplicadas por cima da versão da nuvem (js/juntar.js). Para isso fica
@@ -18,12 +22,13 @@
 import * as db from "./db.js";
 import * as gdrive from "./gdrive.js";
 import * as onedrive from "./onedrive.js";
+import * as computador from "./computador.js";
 import { ErroEntrar, ErroRede, ErroConflito, ErroNaoAchado, ErroJaExiste } from "./nuvem-erros.js";
 import { juntar, acrescentarFaltantes, ehBancoFluxo, iguais, contarLancamentos } from "./juntar.js";
 import { lerConfig, gravarConfig, toast, registrarCopia } from "./ui.js";
 import { esc } from "./util.js";
 
-const PROVEDORES = [gdrive, onedrive];
+const PROVEDORES = [gdrive, onedrive, computador];
 const CHAVE = "fluxo.nuvem", OBJ_BASE = "nuvem-base", OBJ_V0 = "nuvem-v0";
 const ESPERA_ENVIO = 1500;   // alterações seguidas vão num envio só
 const INTERVALO = 15000;     // com o app na tela, confere a nuvem a cada 15 s (uma consulta pequena)
@@ -41,6 +46,17 @@ const configurados = () => PROVEDORES.filter((p) => p.configurado());
 /** A nuvem escolhida (null se nenhuma). */
 const prov = () => configurados().find((p) => p.id === estado().provedor) || null;
 const nomeDe = (p) => (p ? p.nome : "nuvem");
+const maiuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+/** Textos que mudam conforme o provedor (o computador não é "internet"). */
+const TEXTOS = {
+  chipOffline: "Sem internet", chipAguardando: "Aguardando internet", chipEntrar: "Entrar de novo",
+  botaoEntrar: "Entrar", trocar: "📂 Trocar arquivo", naoAchado: "",
+  nota: "Sem internet, as alterações ficam guardadas aqui e vão quando a conexão voltar. Se o " +
+    "mesmo lançamento for alterado aqui e no computador ao mesmo tempo, fica a alteração feita aqui.",
+  offlinePendente: "As alterações estão guardadas neste aparelho e vão assim que a internet voltar.",
+  offline: "Assim que a internet voltar, o app confere se há novidades.",
+};
+const txt = (p, k) => ((p && p.textos && p.textos[k]) || TEXTOS[k]);
 
 /** Sincronização ligada: conectado e com o arquivo escolhido. */
 export const ativo = () => { const p = prov(); return !!p && p.conectado() && !!estado().arquivo; };
@@ -55,6 +71,7 @@ const gravarBase = (bytes) => db.guardarObjeto(OBJ_BASE, bytes);
 let sit = { tipo: "", msg: "" };
 let geracao = 0;             // conta as alterações feitas aqui (para notar as que chegam no meio do envio)
 let rodando = null, deNovo = false, timerEnvio = null, timerTentar = null, ultimaConferida = 0;
+let avisos = 0;              // quantos avisos de "chegou novidade" já foram mostrados
 
 // ── o ciclo de sincronização ───────────────────────────────────────────
 /** Envia o que mudou aqui e traz o que mudou lá. Nunca roda dois ao mesmo tempo. */
@@ -174,6 +191,7 @@ async function recuperarAtropelo(SQL, p) {
 }
 
 function avisarRecebido(p, antes, conflitos = 0) {
+  avisos++;
   const dif = db.registros().length - antes;
   let msg = dif > 0 ? `${dif} lançamento${dif > 1 ? "s" : ""} novo${dif > 1 ? "s" : ""} vindo${dif > 1 ? "s" : ""} do ${p.nome}.`
     : `Dados atualizados com o que mudou no ${p.nome}.`;
@@ -192,7 +210,7 @@ function tratarErro(e) {
     clearTimeout(timerTentar);
     timerTentar = setTimeout(sincronizar, 30000);
   } else if (e instanceof ErroNaoAchado) {
-    situacao("erro", `O dados.db não foi encontrado no ${nomeDe(p)} (foi apagado?). Escolha o arquivo de novo.`);
+    situacao("erro", txt(p, "naoAchado") || `O dados.db não foi encontrado no ${nomeDe(p)} (foi apagado?). Escolha o arquivo de novo.`);
   } else {
     console.error(e);
     situacao("erro", e.message || String(e));
@@ -207,6 +225,7 @@ function situacao(tipo, msg = "") {
 // ── escolher o arquivo (e a primeira vez) ───────────────────────────────
 let trilha = [];          // pastas abertas: [{id, nome}], a primeira é a raiz
 let mostrados = new Map(); // id → arquivo listado
+let usarSozinho = false;   // provedor de um arquivo só: usa direto, sem esperar o toque
 
 async function abrirSeletor() {
   const p = prov();
@@ -218,7 +237,9 @@ async function abrirSeletor() {
       "Escolher outro arquivo mesmo assim? (Na próxima tela dá para juntá-las ao arquivo escolhido.)")) return;
   }
   trilha = [{ id: null, nome: p.nome }];
-  $("nv-dica").innerHTML = p.navegaPastas
+  usarSozinho = !!p.umArquivo;
+  $("nv-criar").hidden = p.podeCriar === false;
+  $("nv-dica").innerHTML = p.textos && p.textos.dicaSeletor ? p.textos.dicaSeletor : p.navegaPastas
     ? `Abra as pastas até achar o <b>dados.db</b> que o programa do computador usa
        (o caminho aparece lá em <i>Configurações → Banco de Dados</i>).`
     : `Aqui aparecem só os arquivos criados por este app: o Google não deixa o app ver o resto do seu Drive.
@@ -248,8 +269,8 @@ async function listarPasta() {
     itens = await p.listar(atual.id);
   } catch (e) {
     if (e instanceof ErroEntrar) {
-      $("nv-itens").innerHTML = `<li class="nv-info">É preciso entrar de novo na sua ${esc(p.contaNome)}.
-        <button type="button" class="botao" data-entrar>Entrar</button></li>`;
+      $("nv-itens").innerHTML = `<li class="nv-info">${p.semRedirecionar ? esc(e.message) : `É preciso entrar de novo na sua ${esc(p.contaNome)}.`}
+        <button type="button" class="botao" data-entrar>${esc(txt(p, "botaoEntrar"))}</button></li>`;
     } else {
       $("nv-itens").innerHTML = `<li class="nv-info">${esc(e.message)}
         <button type="button" class="botao" data-recarregar>Tentar de novo</button></li>`;
@@ -273,6 +294,10 @@ async function listarPasta() {
     (!bancos.length && !pastas.length ? `<li class="nv-info">${vazio}</li>` : "") +
     (outros && p.navegaPastas ? `<li class="nv-info"><small>${outros} outro${outros > 1 ? "s" : ""} arquivo${outros > 1 ? "s" : ""} (não .db) não aparece${outros > 1 ? "m" : ""}.</small></li>` : "");
   $("nv-criar").disabled = false;
+  if (usarSozinho && bancos.length === 1) {   // só uma vez: se voltar à lista (ex.: cancelou), espera o toque
+    usarSozinho = false;
+    usarArquivo(bancos[0].id);
+  }
 }
 
 async function usarArquivo(id) {
@@ -383,8 +408,25 @@ function atualizarCaminho(m) {
 async function entrar(intencao) {
   const p = prov();
   if (!p) return;
-  await db.salvarAgora();        // a página vai sair para o login
-  await p.entrar(intencao);
+  if (!p.semRedirecionar) {
+    await db.salvarAgora();      // a página vai sair para o login
+    await p.entrar(intencao);
+    return;
+  }
+  // computador: a janela de pareamento abre aqui mesmo
+  if (!(await p.entrar(intencao))) {
+    if (intencao === "conectar" && !p.conectado()) {   // desistiu: volta ao início
+      gravarConfig(CHAVE, PADRAO);
+      situacao("");
+    }
+    return;
+  }
+  if (intencao === "reentrar" && estado().arquivo) {
+    situacao("enviando");
+    if (await sincronizar()) toast(`Conectado de novo ao ${p.nome}.`);
+  } else {
+    abrirSeletor();
+  }
 }
 
 async function conectar(id) {
@@ -451,10 +493,11 @@ function desenhar() {
     const chave = lista.map((q) => q.id).join();
     if (botoes.dataset.chave !== chave) {
       botoes.dataset.chave = chave;
-      botoes.innerHTML = lista.map((q, i) => `<button type="button" class="botao${i ? "" : " primario"}" data-conectar="${q.id}">
-        ☁️ Conectar ao ${esc(q.nome)}</button>`).join("");
+      botoes.innerHTML = lista.map((q) => `<div class="nv-opcao">
+        <button type="button" class="botao" data-conectar="${q.id}">${esc(q.botao || `☁️ Conectar ao ${q.nome}`)}</button>
+        <small>${esc(q.descricao || `O arquivo fica no seu ${q.nome}; o programa do computador grava nele pela pasta do ${q.nome}.`)}</small>
+      </div>`).join("");
     }
-    $("nv-onde").textContent = lista.map((q) => q.nome).join(" ou ");
   }
 
   // indicador no topo
@@ -462,9 +505,10 @@ function desenhar() {
   const tipo = liga ? (sit.tipo || (e.entrar ? "entrar" : "")) : "";
   chip.hidden = !tipo;
   if (tipo) {
-    let [txt, cls] = CHIP[tipo];
-    if (tipo === "offline" && e.pendente) txt = "Aguardando internet";
-    chip.textContent = `☁️ ${txt}`;
+    let [texto, cls] = CHIP[tipo];
+    if (tipo === "offline") texto = txt(p, e.pendente ? "chipAguardando" : "chipOffline");
+    if (tipo === "entrar") texto = txt(p, "chipEntrar");
+    chip.textContent = `${p.icone || "☁️"} ${texto}`;
     chip.className = `nv-chip ${cls}`;
     chip.title = textoStatus(p, e, tipo);
   }
@@ -472,24 +516,27 @@ function desenhar() {
   const faixa = $("d-nuvem");
   faixa.hidden = !(liga && (tipo === "entrar" || tipo === "erro"));
   if (!faixa.hidden) {
-    faixa.innerHTML = `<span>☁️ ${esc(textoStatus(p, e, tipo))}</span>` + (tipo === "entrar"
-      ? `<button type="button" class="primario" data-entrar>Entrar</button>`
+    faixa.innerHTML = `<span>${p.icone || "☁️"} ${esc(textoStatus(p, e, tipo))}</span>` + (tipo === "entrar"
+      ? `<button type="button" class="primario" data-entrar>${esc(txt(p, "botaoEntrar"))}</button>`
       : `<button type="button" data-config>Ver</button>`);
   }
   if (!con) return;
 
   const c = p.conta();
   $("nv-conta").innerHTML = (c && (c.nome || c.email))
-    ? `${esc(p.nome)}: <b>${esc(c.nome || c.email)}</b>${c.nome && c.email ? ` (${esc(c.email)})` : ""}`
+    ? `${esc(maiuscula(p.nome))}: <b>${esc(c.nome || c.email)}</b>${c.nome && c.email ? ` (${esc(c.email)})` : ""}`
     : `Conectado ao ${esc(p.nome)}.`;
   $("nv-arquivo").innerHTML = e.arquivo
     ? `Arquivo: <b>${esc(e.arquivo.caminho)} › ${esc(e.arquivo.nome)}</b>`
     : `Falta escolher o arquivo dados.db no ${esc(p.nome)}.`;
-  $("nv-trocar").textContent = e.arquivo ? "📂 Trocar arquivo" : "📂 Escolher o arquivo";
-  $("nv-trocar").classList.toggle("primario", !e.arquivo);
+  $("nv-trocar").textContent = p.umArquivo ? txt(p, "trocar") : (e.arquivo ? "📂 Trocar arquivo" : "📂 Escolher o arquivo");
+  $("nv-trocar").classList.toggle("primario", !e.arquivo || (p.umArquivo && tipo === "erro"));
+  // um arquivo só: o botão só aparece quando é preciso (ainda sem arquivo, ou o programa trocou de arquivo)
+  $("nv-trocar").hidden = !!p.umArquivo && !!e.arquivo && tipo !== "erro";
+  $("nv-nota").textContent = txt(p, "nota");
   $("nv-agora").hidden = !e.arquivo;
   $("nv-status").innerHTML = liga ? esc(textoStatus(p, e, tipo || "ok")) +
-    (tipo === "entrar" ? ` <button type="button" class="botao primario" data-entrar>Entrar</button>` : "") : "";
+    (tipo === "entrar" ? ` <button type="button" class="botao primario" data-entrar>${esc(txt(p, "botaoEntrar"))}</button>` : "") : "";
   $("nv-status").className = tipo === "erro" || tipo === "entrar" ? "neg" : "";
   $("nv-sair").textContent = `Desconectar do ${p.nome}`;
 }
@@ -497,9 +544,8 @@ function desenhar() {
 function textoStatus(p, e, tipo) {
   switch (tipo) {
     case "enviando": return `Enviando as alterações para o ${p.nome}…`;
-    case "offline": return `Sem conexão com o ${p.nome}. ${e.pendente
-      ? "As alterações estão guardadas neste aparelho e vão assim que a internet voltar."
-      : "Assim que a internet voltar, o app confere se há novidades."}`;
+    case "offline": return `${p.semRedirecionar && sit.msg ? sit.msg : `Sem conexão com o ${p.nome}.`} ${
+      txt(p, e.pendente ? "offlinePendente" : "offline")}`;
     case "entrar": return sit.msg || `É preciso entrar de novo na sua ${p.contaNome}.`;
     case "erro": return sit.msg;
     default: return e.ultimo ? `Sincronizado (conferido às ${hora(e.ultimo)}).` : "Sincronizado.";
@@ -538,7 +584,9 @@ export function iniciarNuvem() {
   $("nv-trocar").onclick = abrirSeletor;
   $("nv-agora").onclick = async () => {
     if (estado().entrar || (sit.tipo === "entrar")) { await entrar("reentrar"); return; }
-    if (await sincronizar()) toast(`Sincronizado com o ${nomeNuvem()}.`);
+    const a = avisos;
+    // (se chegou novidade, fica o aviso dela, que diz mais)
+    if (await sincronizar() && avisos === a) toast(`Sincronizado com o ${nomeNuvem()}.`);
   };
   $("nv-sair").onclick = () => desconectar(false);
   $("nv-criar").onclick = criarArquivo;

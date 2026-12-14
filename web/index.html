@@ -273,14 +273,13 @@
     <section id="aba-config" class="aba" hidden>
       <button type="button" class="voltar" data-ir="mais">‹ Mais</button>
       <div class="bloco" id="nv-bloco" hidden>
-        <h2>Sincronização com a nuvem</h2>
+        <h2>Sincronização</h2>
         <div id="nv-desligado">
-          <p>Use o <b>mesmo dados.db</b> no computador e no celular. O arquivo fica na sua nuvem
-            (<span id="nv-onde">Google Drive</span>): o programa do computador grava nele pela pasta da
-            nuvem, e este app grava cada alteração direto na nuvem, na hora.</p>
-          <div id="nv-botoes" class="linha-botoes"></div>
-          <p><small>Os dados vão direto deste aparelho para a sua conta, sem passar por nenhum
-            outro servidor.</small></p>
+          <p>Use o <b>mesmo dados.db</b> no computador e no celular: cada alteração feita aqui vai para
+            lá na hora, e o que mudar lá aparece aqui. Escolha o caminho:</p>
+          <div id="nv-botoes" class="nv-opcoes"></div>
+          <p><small>Nos dois casos, os dados vão direto deste aparelho para a sua nuvem ou para o seu
+            computador, sem passar por nenhum servidor nosso.</small></p>
         </div>
         <div id="nv-ligado" hidden>
           <p id="nv-conta"></p>
@@ -290,8 +289,7 @@
             <button type="button" id="nv-agora">🔄 Sincronizar agora</button>
             <button type="button" id="nv-trocar">📂 Trocar arquivo</button>
           </div>
-          <p><small>Sem internet, as alterações ficam guardadas aqui e vão quando a conexão voltar. Se o
-            mesmo lançamento for alterado aqui e no computador ao mesmo tempo, fica a alteração feita aqui.</small></p>
+          <p><small id="nv-nota"></small></p>
           <button type="button" id="nv-sair" class="b-leve nv-sair">Desconectar</button>
         </div>
       </div>
@@ -481,6 +479,31 @@
       <ul id="nv-itens" class="nv-itens"></ul>
       <footer>
         <button type="button" id="nv-criar">➕ Criar um dados.db com os dados deste aparelho</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- ── conectar ao computador (Tailscale): endereço e código ────────────── -->
+  <dialog id="dlg-pc">
+    <form id="pc-form" method="dialog" class="folha" novalidate>
+      <header>
+        <h2>Conectar ao computador</h2>
+        <button type="button" class="fechar" data-fechar aria-label="Fechar">✕</button>
+      </header>
+      <p class="dica">No computador, abra o programa Fluxo de Caixa em <b>Configurações → Celular</b> e marque
+        <i>Permitir que o celular sincronize</i>. Digite aqui o endereço e o código que aparecem lá.
+        O Tailscale precisa estar ligado neste aparelho e no computador, com a mesma conta.</p>
+      <label class="campo">Endereço do computador
+        <input id="pc-end" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off"
+          spellcheck="false" placeholder="https://meu-pc.tail1234.ts.net" enterkeyhint="next"></label>
+      <label class="campo">Código de pareamento
+        <input id="pc-cod" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"
+          placeholder="ABCD-EFGH" maxlength="12" enterkeyhint="go" class="pc-codigo"></label>
+      <p id="pc-msg" class="dica" role="status" aria-live="polite"></p>
+      <footer>
+        <span class="espaco"></span>
+        <button type="button" data-fechar>Cancelar</button>
+        <button id="pc-ok" class="primario">Conectar</button>
       </footer>
     </form>
   </dialog>
