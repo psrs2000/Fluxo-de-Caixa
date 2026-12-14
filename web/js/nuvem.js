@@ -30,6 +30,7 @@ import { esc } from "./util.js";
 
 const PROVEDORES = [gdrive, onedrive, computador];
 const CHAVE = "fluxo.nuvem", OBJ_BASE = "nuvem-base", OBJ_V0 = "nuvem-v0";
+const CHAVE_TROCA = "fluxo.nuvem.troca";   // conexão anterior, durante a troca com login fora do app
 const ESPERA_ENVIO = 1500;   // alterações seguidas vão num envio só
 const INTERVALO = 15000;     // com o app na tela, confere a nuvem a cada 15 s (uma consulta pequena)
 const $ = (id) => document.getElementById(id);
@@ -429,11 +430,69 @@ async function entrar(intencao) {
   }
 }
 
-async function conectar(id) {
-  for (const p of PROVEDORES) p.sair();
+/** Começa do zero com o provedor `id` (jaEntrou: a janela de pareamento dele já foi concluída). */
+async function conectar(id, jaEntrou = false) {
+  for (const p of PROVEDORES) if (!(jaEntrou && p.id === id)) p.sair();
+  localStorage.removeItem(CHAVE_TROCA);
   gravarConfig(CHAVE, { ...PADRAO, provedor: id });
+  situacao("");
   try { await db.apagarObjeto(OBJ_BASE); } catch (_) { /* ignora */ }
+  try { await db.apagarObjeto(OBJ_V0); } catch (_) { /* ignora */ }
+  if (jaEntrou) await abrirSeletor();
+  else await entrar("conectar");
+}
+
+/**
+ * Troca a sincronização para outro provedor sem desconectar antes: a conexão
+ * atual só é largada quando a nova dá certo. Se a pessoa desistir no meio
+ * (cancelar a janela do computador ou o login do Google), fica tudo como estava.
+ */
+async function trocar(id) {
+  const a = prov(), novo = configurados().find((q) => q.id === id);
+  if (!a || !novo || a.id === id) return;
+  if (estado().pendente && ativo()) await sincronizar();
+  const destino = novo.rotulo || novo.nome;
+  let msg = `Trocar do ${a.nome} para o ${destino}?\n\nOs dados continuam neste aparelho. O arquivo no ${a.nome} ` +
+    "não é apagado, mas as alterações deixam de ir para lá.";
+  if (estado().pendente) {
+    msg += `\n\nHá alterações deste aparelho que ainda não foram para o ${a.nome}: elas continuam aqui ` +
+      `e, na próxima tela, dá para juntá-las ao arquivo do ${novo.nome}.`;
+  }
+  if (!confirm(msg)) return;
+  if (novo.semRedirecionar) {
+    if (!(await novo.entrar("conectar"))) return;      // desistiu: continua como estava
+    await conectar(id, true);
+    return;
+  }
+  // o login é fora do app (a página sai e volta): guarda a conexão atual,
+  // que só é largada se o login der certo (veja concluirTroca)
+  localStorage.setItem(CHAVE_TROCA, JSON.stringify(estado()));
+  gravarConfig(CHAVE, { ...PADRAO, provedor: id });
   await entrar("conectar");
+}
+
+/**
+ * Na volta de uma troca com login fora do app: se o login deu certo, larga a
+ * conexão anterior; se não (cancelou, deu erro, fechou a página), volta a ela.
+ * Devolve true se voltou.
+ */
+function concluirTroca(retorno) {
+  let antes = null;
+  try { antes = JSON.parse(localStorage.getItem(CHAVE_TROCA)); } catch (_) { /* ignora */ }
+  if (!antes) return false;
+  localStorage.removeItem(CHAVE_TROCA);
+  const p = prov();
+  if (p && p.conectado() && p.id !== antes.provedor) {
+    for (const q of PROVEDORES) if (q.id !== p.id) q.sair();
+    return false;
+  }
+  const tentou = p ? `${p.id === "gdrive" ? "no Google" : p.id === "onedrive" ? "na Microsoft" : `no ${p.nome}`}` : "";
+  gravarConfig(CHAVE, { ...PADRAO, ...antes });
+  desenhar();
+  const volta = `Continua a sincronização com o ${nomeDe(prov())}.`;
+  if (retorno && retorno.erro && !retorno.cancelou) alert(`Não foi possível entrar ${tentou}: ${retorno.erro}\n\n${volta}`);
+  else toast(`Troca cancelada. ${volta}`, null, 6000);
+  return true;
 }
 
 async function desconectar(silencioso = false) {
@@ -444,6 +503,7 @@ async function desconectar(silencioso = false) {
     if (!confirm(msg)) return;
   }
   for (const q of PROVEDORES) q.sair();
+  localStorage.removeItem(CHAVE_TROCA);
   gravarConfig(CHAVE, PADRAO);
   situacao("");
   try { await db.apagarObjeto(OBJ_BASE); } catch (_) { /* ignora */ }
@@ -538,6 +598,14 @@ function desenhar() {
   $("nv-status").innerHTML = liga ? esc(textoStatus(p, e, tipo || "ok")) +
     (tipo === "entrar" ? ` <button type="button" class="botao primario" data-entrar>${esc(txt(p, "botaoEntrar"))}</button>` : "") : "";
   $("nv-status").className = tipo === "erro" || tipo === "entrar" ? "neg" : "";
+  // trocar para outro provedor sem desconectar antes
+  const outros = lista.filter((q) => q.id !== p.id);
+  const chaveOutros = outros.map((q) => q.id).join();
+  if ($("nv-outros").dataset.chave !== chaveOutros) {
+    $("nv-outros").dataset.chave = chaveOutros;
+    $("nv-outros").innerHTML = outros.map((q) =>
+      `<button type="button" class="b-leve" data-trocar="${q.id}">${esc(`${q.icone || "☁️"} Trocar para o ${q.rotulo || q.nome}`)}</button>`).join("");
+  }
   $("nv-sair").textContent = `Desconectar do ${p.nome}`;
 }
 
@@ -594,6 +662,8 @@ export function iniciarNuvem() {
   document.addEventListener("click", (ev) => {
     const con = ev.target.closest("[data-conectar]");
     if (con) { conectar(con.dataset.conectar); return; }
+    const tro = ev.target.closest("[data-trocar]");
+    if (tro) { trocar(tro.dataset.trocar); return; }
     if (ev.target.closest("[data-entrar]")) { entrar(estado().arquivo ? "reentrar" : "conectar"); return; }
     if (ev.target.closest("#d-nuvem [data-config]")) {
       document.dispatchEvent(new CustomEvent("ir-para-aba", { detail: "config" }));
@@ -612,6 +682,7 @@ export function iniciarNuvem() {
 
 /** Depois da senha: termina o que o login começou e liga os gatilhos. */
 export function comecarNuvem(retorno) {
+  if (concluirTroca(retorno)) retorno = null;   // a troca não se completou: voltou à conexão anterior
   const p = prov();
   if (retorno && p && retorno.provedor === p.id) {
     if (retorno.precisaEntrar) {

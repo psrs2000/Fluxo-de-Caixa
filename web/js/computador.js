@@ -24,6 +24,7 @@ const $ = (id) => document.getElementById(id);
 
 export const id = "computador";
 export const nome = "computador";
+export const rotulo = "computador (Tailscale)";   // no botão de trocar
 export const contaNome = "conexão com o computador";
 export const navegaPastas = false;
 export const semRedirecionar = true;   // conectar = janela de pareamento (não sai do app)
