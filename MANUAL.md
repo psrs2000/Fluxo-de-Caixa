@@ -17,8 +17,10 @@
 9. [Aba "Configurações" — senha, banco de dados e backup](#9-aba-configurações--senha-banco-de-dados-e-backup)
 10. [Exportando para Excel e CSV](#10-exportando-para-excel-e-csv)
 11. [Onde ficam seus dados e como fazer backup](#11-onde-ficam-seus-dados-e-como-fazer-backup)
-12. [Perguntas frequentes e dicas](#12-perguntas-frequentes-e-dicas)
-13. [Glossário rápido](#13-glossário-rápido)
+12. [Versão web — no celular e no navegador](#12-versão-web--no-celular-e-no-navegador)
+13. [Sincronização pelo Google Drive — computador, celular e navegador](#13-sincronização-pelo-google-drive--computador-celular-e-navegador)
+14. [Perguntas frequentes e dicas](#14-perguntas-frequentes-e-dicas)
+15. [Glossário rápido](#15-glossário-rápido)
 
 ---
 
@@ -27,6 +29,8 @@
 O **Fluxo de Caixa** é um programa de controle financeiro pessoal (ou de pequenos negócios) que funciona como um "Excel especializado": você lança suas entradas e saídas de dinheiro, e o programa cruza esses dados de todas as formas possíveis — por categoria, por mês, por ano, por tipo de transação — automaticamente, sem você precisar escrever nenhuma fórmula.
 
 Se você já usou uma **Tabela Dinâmica** (Pivot Table) no Excel, vai se sentir em casa. Se nunca usou, não se preocupe: este manual explica tudo do zero, com exemplos práticos.
+
+> 📱 **Também no celular:** além do programa para o computador, existe uma **versão web**, que funciona no celular (Android e iPhone) e em qualquer navegador, com as mesmas abas e os mesmos cálculos. Veja a **seção 12**.
 
 ### O que você consegue responder com o programa
 
@@ -430,6 +434,8 @@ Mostra o caminho completo do arquivo `.db` que está em uso no momento. Clique e
 
 > Ao trocar de banco, o programa pede confirmação e, em seguida, **recarrega todas as abas automaticamente** com os dados do novo arquivo.
 
+> **Usando também no celular?** Com a sincronização pelo Google Drive, o programa deve apontar para o `dados.db` da pasta do Google Drive (`G:\Meu Drive\Fluxo de Caixa\dados.db`) — veja a seção 13.
+
 ### 9.2 Senha de Acesso ao Programa
 
 Por padrão, o programa abre livremente, sem pedir senha. Se quiser proteger o acesso:
@@ -503,9 +509,201 @@ Seus dados ficam salvos em dois arquivos, na mesma pasta onde está o programa:
 
 Se você quiser "zerar" o programa e recomeçar do nada, basta apagar (ou mover para outro lugar) o arquivo `dados.db` — o programa cria um novo banco vazio automaticamente na próxima vez que for aberto.
 
+> **E na versão web?** Lá os dados ficam guardados no próprio navegador de cada aparelho (celular ou computador), no mesmo formato do `dados.db`. Para guardar uma cópia ou levar os dados para outro aparelho, use a aba **Arquivo** — veja as seções 12.2 e 12.5. Com a **sincronização pelo Google Drive** ligada, o mesmo `dados.db` fica também no seu Google Drive e é usado por todos os aparelhos (seção 13).
+
 ---
 
-## 12. Perguntas frequentes e dicas
+## 12. Versão web — no celular e no navegador
+
+Além do programa para o computador, o Fluxo de Caixa tem uma **versão web**: o mesmo controle financeiro, com as mesmas abas e **os mesmos cálculos**, funcionando no **celular** (Android e iPhone) e em **qualquer navegador** do computador, sem instalar nada.
+
+**Endereço:** **https://psrs2000.github.io/Fluxo-de-Caixa/web/**
+
+> Digite o endereço **exatamente assim**, com as letras maiúsculas e minúsculas como estão — alguns navegadores (como o Safari do iPhone) diferenciam.
+
+![A versão web no celular: lista de lançamentos, seleção de vários e Tabela Dinâmica](manual_assets/13_web_celular.png)
+
+Alguns pontos importantes antes de começar:
+
+- **Os dados ficam no próprio aparelho.** O site só entrega o "programa": não existe nenhum servidor do Fluxo de Caixa guardando seus lançamentos. Eles ficam no navegador daquele aparelho — e, se você ligar a sincronização, também no **seu** Google Drive (seção 13).
+- **Sem sincronização, cada aparelho tem a sua base.** O que você lança no celular não aparece sozinho no computador (e vice-versa). Para usar os mesmos dados em todos os aparelhos, ligue a **sincronização pelo Google Drive** (seção 13) — ou leve o arquivo `dados.db` de um para o outro (seção 12.2).
+- **O arquivo é o mesmo do programa do computador.** O `dados.db` da versão web abre no programa do computador, e o do computador abre na versão web.
+- **Funciona sem internet** depois da primeira vez — principalmente se você instalar o app (seção 12.1).
+
+### 12.1 Instalando o app (ícone na tela)
+
+Instalado, ele ganha um ícone, abre como um aplicativo (sem a barra do navegador) e funciona sem internet. Não é obrigatório, mas é recomendado — principalmente no iPhone, onde o Safari pode apagar os dados de sites que ficam vários dias sem uso (o app instalado não sofre com isso).
+
+| Aparelho | Como instalar |
+|---|---|
+| **Computador (Chrome ou Edge)** | Botão **📲 Instalar o app** na aba **Arquivo**, ou o ícone de instalar no fim da barra de endereço. Também pelo menu: no Chrome, ⋮ → *Transmitir, salvar e compartilhar* → *Instalar*; no Edge, ⋯ → *Aplicativos* → *Instalar este site como um aplicativo* |
+| **Android (Chrome)** | Botão **📲 Instalar o app** na aba **Arquivo**, ou menu ⋮ → *Instalar app* (ou *Adicionar à tela inicial*) |
+| **iPhone / iPad (Safari)** | Botão **Compartilhar** (o quadrado com a seta para cima; nas versões novas, dentro do menu ⋯) → **Adicionar à Tela de Início** |
+
+> **No iPhone não existe o botão "Instalar o app"** — a Apple não deixa nenhum site oferecer esse botão. Por isso, quando o app é aberto no Safari sem estar instalado, aparece uma **faixa azul** no topo da aba Dados com o passo a passo (o botão **Depois** esconde a faixa por 7 dias; **Não mostrar mais**, de vez).
+
+> **Atenção no iPhone:** o app instalado na Tela de Início guarda os dados **separados** dos do Safari. Se você já lançou dados pelo Safari, leve-os para o app: no Safari, aba **Arquivo → Compartilhar dados.db** (ou **Baixar cópia**) e salve no app Arquivos; depois, no app instalado, **Arquivo → Abrir dados.db**. Daí em diante, use sempre pelo ícone.
+
+> **Desinstalou apagando os dados e o botão de instalar sumiu?** O navegador "esquece" que você já usou a página e só volta a oferecer a instalação depois de você usá-la por uns 30 segundos (clicando em algo). Pelo menu do navegador dá para instalar na hora.
+
+**Atualizações:** quando sair uma versão nova, o próprio app avisa (*"Nova versão do app disponível"*) com o botão **Atualizar**. Seus dados não são afetados.
+
+### 12.2 Levando os dados entre o celular e o computador (aba Arquivo)
+
+A aba **Arquivo** (no celular, dentro de **Mais**) é a "ponte" entre os aparelhos:
+
+> Com a **sincronização pelo Google Drive** ligada (seção 13), não é preciso levar o arquivo de um aparelho para o outro: tudo vai e volta sozinho. A aba Arquivo continua útil para cópias de segurança, planilhas e exportação.
+
+| Botão | O que faz |
+|---|---|
+| **📂 Abrir dados.db** | Traz uma base inteira (por exemplo, o `dados.db` do programa do computador). **Substitui** os lançamentos deste aparelho pelos do arquivo — o app pede confirmação antes |
+| **📥 Escolher planilha** | Importa uma planilha Excel ou CSV, no mesmo formato da aba Importar do computador (seção 4): **Acrescentar** aos lançamentos existentes ou **Substituir tudo** |
+| **📤 Compartilhar dados.db** | Envia uma cópia da base por WhatsApp, e-mail, Drive etc. (aparece nos aparelhos que permitem) |
+| **💾 Baixar cópia (dados.db)** | Salva uma cópia da base no aparelho |
+| **📊 Exportar para Excel** | Gera uma planilha com **todos** os lançamentos |
+| **🗑 Apagar todos os dados deste aparelho** | Zera a base deste aparelho (pede confirmação duas vezes) |
+
+**Do celular para o computador:** no celular, use **Compartilhar dados.db** (ou **Baixar cópia**) e passe o arquivo para o computador. Lá, com o programa **fechado**, troque o `dados.db` da pasta do programa por esse arquivo — ou, com o programa aberto, aponte para ele em **Configurações → Banco de Dados → Procurar...** (seção 9.1).
+
+**Do computador para o celular:** envie o `dados.db` do computador para o celular (e-mail, WhatsApp, Drive…) e, no app, use **Arquivo → Abrir dados.db**.
+
+> Sem a sincronização, cada aparelho tem a sua base: combine com você mesmo **onde** vai lançar. Se lançar nos dois e depois abrir o arquivo de um no outro, os lançamentos do aparelho que recebe o arquivo são **substituídos**, e não somados.
+
+### 12.3 As abas no celular e no computador
+
+No celular, a barra de baixo mostra **Dados, Tabela, Dashboard, Médias** e **Mais**. Em **Mais** ficam **Categorias, Arquivo** e **Configurações** (o botão **‹ Mais** volta ao menu). Numa tela larga (computador ou tablet deitado), todas as abas aparecem direto na barra.
+
+As abas **Tabela** (Tabela Dinâmica), **Dashboard**, **Médias** e **Categorias** funcionam como no programa do computador (seções 5 a 8) — os números foram conferidos um a um com os do programa. As diferenças são poucas:
+
+- **Tabela Dinâmica:** os blocos **Estrutura** e **Filtros de relatório** começam recolhidos, para a tabela aparecer logo — toque no título para abrir. Toque num grupo para abrir ou fechar os subgrupos e toque no cabeçalho de uma coluna para ordenar. O botão **Excel** exporta a tabela com todos os grupos e subgrupos (abertos ou não), já com os filtros aplicados.
+- **Médias:** diferente do programa do computador, os itens escolhidos em cada painel **ficam lembrados** para a próxima vez (a simulação de meta, não).
+- **Categorias:** toque numa categoria para ver as sub-categorias dela; ✏️ renomeia (e corrige os lançamentos que usam o nome) e 🗑️ exclui, com as mesmas travas do computador.
+
+### 12.4 A aba Dados no celular
+
+- **Lançar:** toque no botão **+**. Escolha **− Saída** ou **+ Entrada** e digite o valor **sem sinal** — o app aplica o sinal sozinho (saída fica negativa, entrada positiva). Data e hora já vêm com o momento atual, e Categoria, Sub-Categoria e Transação vêm como no último lançamento. Para criar uma categoria nova sem sair do formulário, escolha **➕ Nova…** na lista.
+- **Editar, duplicar ou excluir um lançamento:** toque nele na lista. No formulário que abre ficam os botões **Excluir**, **Duplicar** e **Salvar**.
+- **Pesquisar:** a caixa **Pesquisar…** procura em todos os campos ao mesmo tempo (data, categoria, descrição, valor…), junto com os filtros de **Ano** e **Mês**. A lista vem agrupada por dia, com a soma de cada dia, e mostra 100 lançamentos por vez (**Mostrar mais** traz os seguintes).
+- **Excluir ou alterar vários de uma vez:** toque em **☑️ Selecionar** (ou toque e segure um lançamento) e marque os que quiser. **Todos** marca a lista inteira (com os filtros aplicados) e tocar no cabeçalho de um dia marca o dia inteiro. A barra de baixo mostra quantos estão marcados e a soma deles:
+    - **🗑️ Excluir** apaga os marcados (com confirmação);
+    - **✏️ Alterar** é o *Aplicar a Selecionados* do computador: marque só os campos que quer mudar (Categoria, Sub-Categoria, Transação, Descrição, Data ou Valor) e o resto de cada lançamento fica como está. Ao mudar a data, a hora de cada um é mantida.
+- **Desfazer:** depois de salvar, excluir ou alterar, aparece por alguns segundos o botão **Desfazer**, que devolve tudo exatamente como estava.
+- **📤 Exportar lista:** gera um Excel ou CSV só com os lançamentos da lista atual (com os filtros e a pesquisa aplicados), como o *Exportar XLSX/CSV* da aba Dados do computador.
+
+### 12.5 Configurações na versão web
+
+![Senha de acesso e backup automático na versão web](manual_assets/14_web_configuracoes.png)
+
+- **Sincronização com a nuvem:** é o primeiro bloco das Configurações — veja a seção 13.
+- **Validação de datas:** igual à do computador (seção 9.4).
+- **Senha de acesso:** mesmas regras do computador (pelo menos 4 caracteres, digitada duas vezes). É pedida ao abrir o app e também quando ele volta depois de **5 minutos fora da tela** — no celular o app quase nunca é "fechado" de verdade. Cada aparelho tem a sua senha. Se esquecer, a tela de entrada tem **Esqueci a senha**: ele **apaga os dados daquele aparelho** (pedindo confirmação duas vezes) para você recomeçar a partir de uma cópia (`dados.db`) — ou, com a sincronização, conectando de novo ao Google Drive (seção 13.4).
+- **Backup automático** (só no **Chrome ou Edge do computador**): marque **Fazer backup automático** e escolha a pasta. A cópia tem o mesmo nome do programa do computador (`backup_auto_AAAAMMDD_HHMMSS.db`) e ficam só as **10 mais recentes**. Como o navegador não avisa com segurança quando a aba é fechada, a cópia é gravada **enquanto você usa**: 2 minutos depois da última alteração e ao sair do app — cada abertura do app vira um arquivo. Escolhendo uma pasta do OneDrive, Google Drive ou Dropbox, a cópia vai também para a nuvem.
+  > Ao reabrir o app, o navegador pode pedir de novo licença para usar a pasta: aparece um aviso na aba Dados com o botão **Permitir**. Se o navegador oferecer *"Permitir em todas as visitas"*, escolha essa opção.
+- **Cópia manual e lembrete:** **💾 Fazer cópia agora** guarda (ou compartilha) o `dados.db`. Se passar o número de dias escolhido (7, de início) sem nenhuma cópia, aparece um lembrete no topo da aba Dados. Com o backup automático funcionando, o lembrete não aparece. No celular, onde não existe backup automático, é este lembrete que protege seus dados — **faça as cópias**: se o celular for perdido ou o navegador for limpo, só uma cópia guardada em outro lugar recupera os lançamentos (com a sincronização ligada, o Google Drive também guarda o arquivo).
+- **Política de privacidade:** o link fica no fim das Configurações, junto com a versão do app.
+
+### 12.6 Diferenças em relação ao programa do computador
+
+| Item | Programa do computador | Versão web |
+|---|---|---|
+| **Sinal do valor** | Digita negativo para saída | Escolhe **Saída** ou **Entrada** e digita sem sinal |
+| **Filtros da aba Dados** | Um campo por coluna, mais Ano e Mês | Uma pesquisa só, que procura em todos os campos, mais Ano e Mês |
+| **Ordem da lista de lançamentos** | Clicando no título da coluna | Sempre por data, do mais recente para o mais antigo |
+| **Quantos lançamentos a lista mostra** | 500 (configurável) | 100 por vez, com **Mostrar mais** |
+| **Desfazer** | Fica disponível até a próxima operação (Ctrl+Z) | Por alguns segundos depois de cada ação |
+| **Banco de dados** | Pode trocar de arquivo `.db` em Configurações | Um banco por aparelho; troca-se com **Arquivo → Abrir dados.db** |
+| **Senha** | Pedida ao abrir | Ao abrir e depois de 5 minutos fora da tela; **Esqueci a senha** apaga os dados do aparelho |
+| **Backup automático** | Ao fechar o programa | Enquanto usa (só Chrome/Edge no computador); no celular, lembrete de cópia |
+| **Sincronização com a nuvem** | Pela pasta do **Google Drive para computador**: o programa percebe quando o arquivo muda e atualiza a tela | **Direto com o Google Drive**, pelo próprio app (seção 13) |
+| **Itens marcados nas Médias** | Começam desmarcados a cada abertura | Ficam lembrados |
+
+---
+
+## 13. Sincronização pelo Google Drive — computador, celular e navegador
+
+Com a sincronização ligada, **o mesmo `dados.db` é usado no computador, no celular e no navegador**: o que você lança num aparelho aparece nos outros sozinho, em poucos segundos, sem precisar levar arquivo de um lado para o outro.
+
+O arquivo fica no **seu Google Drive**, numa pasta chamada **Fluxo de Caixa**. Cada parte chega até ele de um jeito:
+
+| Quem | Como usa o arquivo da nuvem |
+|---|---|
+| **Versão web** (celular ou navegador) | Conversa **direto com o Google Drive**, pela internet. Cada alteração vai na hora |
+| **Programa do computador** | Usa o arquivo pela **pasta do Google Drive no computador** (`G:\Meu Drive\Fluxo de Caixa\dados.db`). Quem leva e traz as alterações é o aplicativo **Google Drive para computador**, do próprio Google |
+
+**O que você precisa:**
+
+- uma **conta Google** (a mesma em todos os aparelhos);
+- no computador, se for usar o programa: o **Google Drive para computador** instalado e conectado a essa conta (ele cria a unidade **G:** com a pasta **Meu Drive**).
+
+> **Quem pode conectar:** a conexão com o Google Drive depende do cadastro do app no Google, feito por quem publica o app. Enquanto esse cadastro estiver em modo de teste, só as contas Google autorizadas por essa pessoa conseguem conectar. Quem quiser publicar a **sua própria cópia** do app encontra o passo a passo no **[Guia técnico da versão web](https://github.com/psrs2000/Fluxo-de-Caixa/blob/main/GUIA_TECNICO_WEB.md)**.
+
+### 13.1 Ligando pela primeira vez
+
+![Ligando a sincronização: conectar, escolher o dados.db e juntar os lançamentos do aparelho](manual_assets/15_web_nuvem_ligar.png)
+
+Faça nesta ordem — primeiro no computador, depois no celular:
+
+1. **Leve seus dados para a versão web.** No navegador do computador, abra a versão web. Se você já tem lançamentos no programa do computador, vá em **Arquivo → 📂 Abrir dados.db** e escolha o seu `dados.db` atual (o caminho dele aparece no programa, em **Configurações → Banco de Dados**).
+2. **Conecte e crie o arquivo na nuvem.** Ainda na versão web, vá em **Configurações → ☁️ Conectar ao Google Drive**. O Google pede para escolher a conta e autorizar o acesso. De volta ao app, a janela **Escolha o dados.db** vem vazia na primeira vez: toque em **➕ Criar o dados.db no Google Drive**. O app cria a pasta **Fluxo de Caixa** no seu Meu Drive, com o `dados.db` dentro, já com os seus lançamentos.
+3. **Aponte o programa do computador para esse arquivo.** Espere aparecer `G:\Meu Drive\Fluxo de Caixa\dados.db` (alguns segundos). No programa, vá em **Configurações → Banco de Dados → Procurar...** e escolha esse arquivo (seção 9.1). Daí em diante, o programa usa o arquivo da nuvem.
+4. **No celular:** abra a versão web → **Mais → Configurações → ☁️ Conectar ao Google Drive**, entre com a **mesma conta Google** e toque no `dados.db` que aparece na lista. Se o celular já tinha lançamentos que não estão no arquivo, o app pergunta o que fazer com eles:
+    - **Juntar:** acrescenta os lançamentos do celular ao arquivo;
+    - **Ficar só com os do Google Drive:** descarta os do celular (bom se eram só testes).
+
+> **Não crie a pasta "Fluxo de Caixa" à mão, nem copie um `dados.db` para o Drive pelo Explorador de Arquivos.** O app só enxerga os arquivos que **ele mesmo** criou no seu Drive — um arquivo colocado lá de outro jeito não aparece na lista (e o app criaria outra pasta com o mesmo nome). Para levar dados que você já tem, use o passo 1.
+
+> **Dica para o computador:** clique com o botão direito na pasta `G:\Meu Drive\Fluxo de Caixa` → **Acesso off-line → Disponível off-line**. Assim o arquivo fica sempre gravado no disco e o programa abre mesmo sem internet. O caminho continua o mesmo.
+
+**O que o app pode ver no seu Drive:** o app pede ao Google só a permissão de usar **os arquivos que ele mesmo criou** (na tela do Google aparece algo como *"ver, editar, criar e excluir apenas os arquivos específicos do Google Drive que você usa com este app"*). Ele não vê nem mexe em nenhum outro arquivo seu. Os dados vão direto do aparelho para a sua conta, sem passar por nenhum outro servidor. A **política de privacidade** completa fica no link do fim das Configurações. Para tirar o acesso do app a qualquer momento: **myaccount.google.com/permissions**.
+
+### 13.2 No dia a dia
+
+![No dia a dia: sincronização ligada, novidade chegando e o aviso "Entrar de novo"](manual_assets/16_web_nuvem_uso.png)
+
+**Na versão web:**
+
+- Cada alteração (lançar, editar, excluir, mexer em categorias) é enviada ao Google Drive em cerca de 2 segundos.
+- O app confere se há novidades **ao abrir**, **ao voltar para ele** e a cada **15 segundos** enquanto está na tela. Quando chega algo de outro aparelho, aparece um aviso como *"1 lançamento novo vindo do Google Drive"*.
+- Um **indicador no topo** mostra a situação (toque nele para abrir as Configurações):
+
+| Indicador | Significado |
+|---|---|
+| ☁️ **Sincronizado** | Tudo em dia |
+| ☁️ **Enviando…** | Mandando as últimas alterações |
+| ☁️ **Sem internet** ou **Aguardando internet** | Sem conexão. Pode continuar usando: as alterações ficam guardadas no aparelho e vão sozinhas quando a internet voltar |
+| ☁️ **Entrar de novo** | O Google pediu para confirmar a conta. Toque em **Entrar** (na faixa amarela da aba Dados ou em Configurações) e escolha a conta |
+| ☁️ **Erro** | Algo impediu a sincronização. A explicação aparece em Configurações |
+
+- Em **Configurações** aparecem a conta, o arquivo (*Meu Drive › Fluxo de Caixa › dados.db*), a hora da última conferência e os botões **🔄 Sincronizar agora** e **📂 Trocar arquivo**.
+- **Acesso do Google:** a autorização que o Google dá ao app vale 1 hora e é renovada sozinha ao abrir o app ou voltar a ele (a tela vai ao Google e volta num instante, sem pedir nada). **Entrar de novo** só aparece quando o Google exige que você confirme a conta — por exemplo, se você saiu da conta Google naquele navegador.
+
+**No programa do computador:**
+
+- O Google Drive para computador traz para o `G:` o que foi feito no celular. Isso costuma levar de alguns segundos a um minuto (às vezes um pouco mais) — esse tempo é do Google Drive, não do programa.
+- O programa confere o arquivo a cada 2 segundos. Quando ele muda por fora, **a tela se atualiza sozinha** e a barra de baixo avisa: *"Dados atualizados às HH:MM: o dados.db foi alterado em outro aparelho."* Se houver uma janela aberta (por exemplo, uma confirmação), ele espera você fechá-la.
+- O que você lança no programa vai para a nuvem pelo Google Drive para computador e chega aos outros aparelhos na próxima conferência do app.
+
+### 13.3 Quando os dois lados mexem ao mesmo tempo
+
+- **Na versão web:** o app junta as alterações dos dois lados, lançamento por lançamento: o que foi lançado em cada aparelho fica nos dois, e uma exclusão feita de um lado vale também para o outro. Se o **mesmo** lançamento foi alterado nos dois ao mesmo tempo, fica a alteração feita no aparelho que está juntando (o app avisa).
+- **Sem internet:** pode continuar lançando. Quando a conexão voltar, o app envia o que ficou guardado e junta com o que mudou na nuvem enquanto isso.
+- **No programa do computador — cópias de conflito:** se o computador gravou o arquivo sem internet enquanto outro aparelho também gravava, o Google Drive pode guardar as duas versões, criando uma cópia com nome parecido com `dados (1).db` (no OneDrive, `dados-NOMEDOPC.db`). O programa percebe essa cópia sozinho e abre a janela **"Cópia de conflito da nuvem"**, com os lançamentos que só existem nela: marque os que devem ser trazidos e clique em **Trazer os marcados**. A cópia vai para a pasta **backups**, ao lado do `dados.db`, e não é oferecida de novo. Se você escolher **Agora não**, ela é oferecida de novo na próxima vez que o programa abrir.
+
+### 13.4 Trocar de arquivo, desconectar e outras ações
+
+| Ação | O que acontece |
+|---|---|
+| **Desconectar do Google Drive** (Configurações) | Os dados continuam no aparelho, mas param de ir para a nuvem. O arquivo do Google Drive **não** é apagado |
+| **📂 Trocar arquivo** (Configurações) | Escolhe outro `dados.db` criado pelo app |
+| **Arquivo → Abrir dados.db** ou planilha com **Substituir tudo** | Com a sincronização ligada, substitui **também** o conteúdo do `dados.db` do Google Drive (o app avisa antes) |
+| **Arquivo → Apagar todos os dados deste aparelho** | Desliga a sincronização. O arquivo do Google Drive **não** é apagado |
+| **Esqueci a senha** (tela de entrada) | Apaga os dados do aparelho e desliga a sincronização. O arquivo do Google Drive **não** é apagado: basta conectar de novo para trazer tudo |
+
+> **Continue fazendo cópias de segurança.** A sincronização copia **também os enganos**: um lançamento apagado por erro some de todos os aparelhos. Mantenha o backup (seções 9.3, 11 e 12.5). O Google Drive também guarda as versões anteriores do arquivo por um tempo (em drive.google.com, clique com o botão direito no `dados.db` → **Informações do arquivo → Gerenciar versões**).
+
+---
+
+## 14. Perguntas frequentes e dicas
 
 **"Lancei um gasto com o sinal errado (positivo em vez de negativo) e agora os totais estão errados."**
 Vá até a aba Dados, encontre o lançamento na tabela (use os filtros para achar mais rápido), clique nele para carregá-lo no formulário, corrija o Valor e clique em "Atualizar".
@@ -530,10 +728,31 @@ Sim. A forma mais simples ainda é ter uma cópia da pasta do programa para cada
 
 **"Esqueci a senha de acesso ao programa, e agora?"**
 Não existe recuperação automática de senha. É necessário abrir o arquivo `config.json` (na mesma pasta do programa) e remover manualmente a chave `"auth"`, ou pedir ajuda a quem instalou o programa para você.
+Na **versão web**, a tela de senha tem **Esqueci a senha**, que apaga os dados daquele aparelho para você recomeçar a partir de uma cópia (seção 12.5).
+
+**"Lancei uns gastos no celular e eles não aparecem no computador."**
+Sem a sincronização ligada, é assim mesmo: cada aparelho tem a sua base. Ligue a **sincronização pelo Google Drive** (seção 13) ou leve o arquivo `dados.db` pela aba **Arquivo** da versão web (seção 12.2).
+Com a sincronização ligada, confira:
+
+- no programa do computador, em **Configurações → Banco de Dados**, o caminho deve começar com `G:\Meu Drive\Fluxo de Caixa\` — se apontar para outra pasta, o programa está usando outra base;
+- o **Google Drive para computador** precisa estar aberto e conectado (ícone na barra de tarefas, perto do relógio);
+- o Google Drive para computador pode levar até um minuto (às vezes mais) para trazer a novidade; o programa atualiza a tela sozinho assim que ela chega.
+
+**"No celular, a janela 'Escolha o dados.db' aparece vazia."**
+Confira se você entrou com a **mesma conta Google** usada no computador. Lembre também que o app só enxerga o `dados.db` que **ele mesmo** criou (seção 13.1): um arquivo copiado para o Drive pelo computador não aparece. Nesse caso, abra esse arquivo na versão web (**Arquivo → Abrir dados.db**) e use **➕ Criar o dados.db no Google Drive**.
+
+**"Apareceu 'Entrar de novo' no topo do app."**
+O Google pediu para confirmar a sua conta. Toque em **Entrar** e escolha a conta: o app volta sozinho e envia o que estiver pendente. Nada se perde enquanto isso — as alterações ficam guardadas no aparelho.
+
+**"O navegador mostrou a tela vermelha 'Site perigoso' ao abrir a versão web."**
+É um aviso indevido do Google, que às vezes marca endereços `github.io` por engano. O app não pede senhas de banco nem dados de cartão: o único login é o do próprio Google, para o Drive. Para entrar mesmo assim, toque em **Detalhes** (ou **Saiba mais**) e depois em **acessar este site não seguro**. Quem publica o app pede ao Google a revisão do aviso (veja o [Guia técnico da versão web](https://github.com/psrs2000/Fluxo-de-Caixa/blob/main/GUIA_TECNICO_WEB.md)).
+
+**"No iPhone não aparece o botão para instalar o app."**
+No iPhone nenhum site pode mostrar esse botão. Instale pelo Safari: **Compartilhar → Adicionar à Tela de Início** (seção 12.1).
 
 ---
 
-## 13. Glossário rápido
+## 15. Glossário rápido
 
 | Termo | Significado |
 |---|---|
@@ -549,6 +768,11 @@ Não existe recuperação automática de senha. É necessário abrir o arquivo `
 | **Importar** | Trazer dados de um arquivo externo (Excel ou CSV) para dentro do programa |
 | **Média por período** | Soma de tudo no intervalo dividida pela quantidade de meses (ou anos) do intervalo, medida pelos dias corridos — o valor típico por mês/ano |
 | **Backup** | Uma cópia de segurança do banco de dados, guardada em outro local |
+| **Versão web** | O Fluxo de Caixa rodando no navegador (celular ou computador), com os dados guardados no próprio aparelho (e, com a sincronização ligada, também no seu Google Drive) |
+| **App instalado** | A versão web com ícone na tela, abrindo como aplicativo e funcionando sem internet |
+| **Sincronização** | Usar o mesmo `dados.db` em vários aparelhos ao mesmo tempo, guardado no seu Google Drive: o que muda em um aparece nos outros |
+| **Google Drive para computador** | O aplicativo do Google que mantém uma pasta do computador (a unidade `G:`) igual ao seu Google Drive na nuvem |
+| **Cópia de conflito** | Uma segunda versão do arquivo que a nuvem guarda quando ele foi alterado em dois lugares ao mesmo tempo sem conexão (ex.: `dados (1).db`) |
 
 ---
 
