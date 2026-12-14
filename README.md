@@ -665,7 +665,7 @@ As abas **Tabela** (Tabela Dinâmica), **Dashboard**, **Médias** e **Categorias
 
 ![Senha de acesso e backup automático na versão web](manual_assets/14_web_configuracoes.png)
 
-- **Sincronização:** é o primeiro bloco das Configurações. Dois caminhos: **☁️ Conectar ao Google Drive** (seção 13) ou **🖥️ Conectar ao computador (Tailscale)** (seção 14).
+- **Sincronização:** é o primeiro bloco das Configurações. Dois caminhos: **☁️ Conectar ao Google Drive** (seção 13) ou **🖥️ Conectar ao computador (Tailscale)** (seção 14). Com um deles ligado, os botões de conectar dão lugar ao botão de **trocar para o outro** (ex.: **🖥️ Trocar para o computador (Tailscale)**), sem precisar desconectar antes.
 - **Validação de datas:** igual à do computador (seção 9.4).
 - **Senha de acesso:** mesmas regras do computador (pelo menos 4 caracteres, digitada duas vezes). É pedida ao abrir o app e também quando ele volta depois de **5 minutos fora da tela** — no celular o app quase nunca é "fechado" de verdade. Cada aparelho tem a sua senha. Se esquecer, a tela de entrada tem **Esqueci a senha**: ele **apaga os dados daquele aparelho** (pedindo confirmação duas vezes) para você recomeçar a partir de uma cópia (`dados.db`) — ou, com a sincronização, conectando de novo ao Google Drive ou ao computador (seções 13.4 e 14.6).
 - **Backup automático** (só no **Chrome ou Edge do computador**): marque **Fazer backup automático** e escolha a pasta. A cópia tem o mesmo nome do programa do computador (`backup_auto_AAAAMMDD_HHMMSS.db`) e ficam só as **10 mais recentes**. Como o navegador não avisa com segurança quando a aba é fechada, a cópia é gravada **enquanto você usa**: 2 minutos depois da última alteração e ao sair do app — cada abertura do app vira um arquivo. Escolhendo uma pasta do OneDrive, Google Drive ou Dropbox, a cópia vai também para a nuvem.
@@ -768,6 +768,7 @@ Faça nesta ordem — primeiro no computador, depois no celular:
 |---|---|
 | **Desconectar do Google Drive** (Configurações) | Os dados continuam no aparelho, mas param de ir para a nuvem. O arquivo do Google Drive **não** é apagado |
 | **📂 Trocar arquivo** (Configurações) | Escolhe outro `dados.db` criado pelo app |
+| **🖥️ Trocar para o computador (Tailscale)** (Configurações) | Passa a sincronizar direto com o programa do computador (seção 14.3). A conexão com o Google Drive só é desfeita quando a nova dá certo: se você cancelar no meio, fica tudo como estava. O arquivo do Google Drive **não** é apagado |
 | **Arquivo → Abrir dados.db** ou planilha com **Substituir tudo** | Com a sincronização ligada, substitui **também** o conteúdo do `dados.db` do Google Drive (o app avisa antes) |
 | **Arquivo → Apagar todos os dados deste aparelho** | Desliga a sincronização. O arquivo do Google Drive **não** é apagado |
 | **Esqueci a senha** (tela de entrada) | Apaga os dados do aparelho e desliga a sincronização. O arquivo do Google Drive **não** é apagado: basta conectar de novo para trazer tudo |
@@ -828,7 +829,7 @@ A opção fica lembrada: nas próximas vezes, o programa já abre atendendo o ce
 
 ![Ligando no celular: Conectar ao computador, digitar o endereço e o código, e pronto](manual_assets/17_web_computador_ligar.png)
 
-1. Com o Tailscale ligado no celular, abra a versão web e vá em **Mais → Configurações → 🖥️ Conectar ao computador (Tailscale)**.
+1. Com o Tailscale ligado no celular, abra a versão web e vá em **Mais → Configurações → 🖥️ Conectar ao computador (Tailscale)**. Se o celular já sincroniza pelo Google Drive, esse botão não aparece: no mesmo quadro, toque em **🖥️ Trocar para o computador (Tailscale)** — se você cancelar, o Google Drive continua como estava.
 2. Digite o **endereço** (pode ser sem o `https://`) e o **código** que aparecem no programa e toque em **Conectar**. O app confere os dois na hora; se algo estiver errado, ele explica o quê (código errado, computador fora do alcance, programa fechado).
 3. Pronto: o app abre o `dados.db` do computador. Se o celular tinha lançamentos que não estão no computador, ele pergunta o que fazer com eles — **Juntar** ou **Ficar só com os do computador** —, como no Google Drive (seção 13.1).
 
@@ -875,9 +876,10 @@ A opção fica lembrada: nas próximas vezes, o programa já abre atendendo o ce
 | **Novo código** (programa) | Os aparelhos pareados passam a pedir o código novo (**Digitar o código**) |
 | **Trocar de banco** em Configurações → Banco de Dados (programa) | O celular avisa que o programa passou a usar outro `dados.db`: toque em **📂 Usar o dados.db do computador** — se o celular tiver lançamentos que não estão no arquivo novo, ele pergunta se quer juntar |
 | **Desconectar do computador** (celular, Configurações) | Os dados continuam no celular, mas param de ir para o computador. Para ligar de novo, o endereço já vem preenchido |
+| **☁️ Trocar para o Google Drive** (celular, Configurações) | Passa a sincronizar pelo Google Drive (seção 13): o app vai ao Google para você entrar e depois mostra o `dados.db` para escolher. A conexão com o computador só é desfeita quando o login dá certo: se você cancelar, continua tudo como estava |
 | **Arquivo → Abrir dados.db**, planilha com **Substituir tudo**, **Apagar todos os dados** e **Esqueci a senha** (celular) | Como no Google Drive (seção 13.4): o que substitui os dados do celular vale também para o arquivo do computador; apagar os dados do aparelho desliga a sincronização sem mexer no computador |
 
-> **Dá para usar o Google Drive junto?** Cada aparelho usa um caminho de cada vez. O programa pode até usar um `dados.db` que está na pasta do Google Drive, mas com o Tailscale isso não é necessário: o arquivo pode ficar em qualquer pasta do computador.
+> **Dá para usar o Google Drive junto?** Cada aparelho usa um caminho de cada vez (para mudar de caminho, use o botão **Trocar para…** do quadro de Sincronização). O programa pode até usar um `dados.db` que está na pasta do Google Drive, mas com o Tailscale isso não é necessário: o arquivo pode ficar em qualquer pasta do computador.
 
 > **Continue fazendo cópias de segurança** (seções 9.3 e 11): a sincronização copia também os enganos.
 
@@ -930,6 +932,9 @@ Enquanto isso, pode continuar lançando no celular: nada se perde.
 
 **"A sincronização pelo Tailscale funciona fora de casa, no 4G/5G?"**
 Funciona: o Tailscale liga o celular ao computador de qualquer rede, desde que o computador esteja ligado, com internet e com o programa aberto.
+
+**"Não aparece a opção 'Conectar ao computador (Tailscale)' (ou 'Conectar ao Google Drive')."**
+Os botões de conectar só aparecem quando a sincronização está desligada. Se ela já está ligada por um caminho, o quadro **Sincronização** mostra, no lugar, o botão para trocar para o outro: **🖥️ Trocar para o computador (Tailscale)** ou **☁️ Trocar para o Google Drive**.
 
 **"Apareceu 'Código novo' no topo do app."**
 O código de pareamento foi trocado no programa do computador (**Novo código**). Toque em **Digitar o código** e digite o código que aparece agora no programa, em **Configurações → Celular**.

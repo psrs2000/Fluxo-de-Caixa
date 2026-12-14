@@ -201,6 +201,7 @@ Texto que pode ser usado na explicação:
 | IndexedDB | `nuvem-v0` | Temporário: a versão da nuvem antes de um envio em que outro aparelho gravou junto (Google Drive) |
 | localStorage | `fluxo.nuvem` | Nuvem escolhida, arquivo (id, nome, caminho), versão conhecida (`versao`/`cTag`), se há alterações pendentes, hora da última conferência, se é preciso entrar de novo |
 | localStorage | `fluxo.gdrive` / `fluxo.onedrive` | Token e conta de cada nuvem |
+| localStorage | `fluxo.nuvem.troca` | Temporário: a conexão anterior (o `fluxo.nuvem` de antes), durante a troca para uma nuvem cujo login sai do app |
 | localStorage | `fluxo.computador` | Endereço do computador, código de pareamento e nome do computador (`fluxo.computador.endereco` guarda o último endereço, para preencher a janela depois de desconectar) |
 
 ### 7.2 Uma rodada de sincronização
@@ -287,6 +288,12 @@ O computador é mais um provedor do motor de sincronização (seção 7), com al
 - `semRedirecionar`: "conectar" não sai do app para um login; abre a janela de **endereço + código**, que confere tudo com `/ping` antes de guardar.
 - `umArquivo`: a lista de arquivos tem um só (o que o programa usa), e ele é aberto sem esperar o toque. `podeCriar = false`.
 - `textos`: os textos que mudam (o computador não é "internet": *Aguardando o computador*, *Código novo*, *Digitar o código*…).
+- `rotulo`: o nome no botão de troca (*Trocar para o computador (Tailscale)*).
+
+**Trocar de caminho sem desconectar** (`trocar` em `js/nuvem.js`): com a sincronização ligada, o quadro mostra um botão **Trocar para o …** para cada outro provedor configurado. A conexão atual só é largada quando a nova dá certo:
+
+- para o computador (`semRedirecionar`): a janela de pareamento abre **antes**; se for cancelada, nada muda. Se der certo, o app sai do provedor anterior e abre o seletor (como num "conectar" novo);
+- para uma nuvem (login fora do app): o `fluxo.nuvem` atual vai para `fluxo.nuvem.troca` e o app vai ao login. Na volta (`concluirTroca`, no início de `comecarNuvem`), se a nuvem nova está conectada, larga a anterior; se o login foi cancelado, deu erro ou a pessoa fechou a página e abriu o app de novo, o `fluxo.nuvem` anterior volta (a base `nuvem-base` não foi apagada, então a sincronização continua de onde estava).
 
 Erros: `412` → junta de novo; `401` → **Código novo**; falha de rede, `502` ou `504` → **Sem conexão** (tenta de novo em 30 s); `503` → ocupado; `id` diferente → **Usar o dados.db do computador**. O `baixar` atualiza a versão com o `X-Versao` do que veio, porque o arquivo pode ter mudado entre o `/meta` e o download.
 
@@ -298,7 +305,7 @@ Erros: `412` → junta de novo; `401` → **Código novo**; falha de rede, `502`
 
 O service worker guarda os arquivos do app no cache. Para os aparelhos receberem uma alteração:
 
-1. Em `web/sw.js`, mude **`VERSAO`** (ex.: `"fluxo-web-0.7.0"` → `"fluxo-web-0.7.1"`). Se criou um arquivo novo, inclua-o na lista **`ARQUIVOS`**.
+1. Em `web/sw.js`, mude **`VERSAO`** (ex.: `"fluxo-web-0.7.1"` → `"fluxo-web-0.7.2"`). Se criou um arquivo novo, inclua-o na lista **`ARQUIVOS`**.
 2. Em `web/js/config.js`, mude **`VERSAO_APP`** (é o número que aparece em Configurações).
 3. Grave no ramo publicado (`prototipo-pwa`). O GitHub Pages publica em 1 ou 2 minutos.
 
