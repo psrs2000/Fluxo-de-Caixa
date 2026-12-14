@@ -29,8 +29,8 @@ Foi feito pensando em quem **não tem intimidade com planilhas**: tudo se faz es
 | 📥 **Importação** | Traga lançamentos de planilhas Excel ou CSV de uma vez |
 | 🛟 **À prova de erros** | Confirmações, desfazer (Ctrl+Z), aviso de data suspeita e backup automático |
 | 📱 **Também no celular** | Versão web para Android, iPhone e qualquer navegador — os mesmos cálculos, com o mesmo arquivo `dados.db` |
-| ☁️ **Sincronização** | Opcional: o mesmo `dados.db` no computador, no celular e no navegador, guardado no **seu** Google Drive — o que muda num aparelho aparece nos outros |
-| 🔒 **Privado** | Seus dados ficam no seu aparelho (arquivo SQLite) e, se você ligar a sincronização, no seu Google Drive. Não existe servidor do Fluxo de Caixa |
+| ☁️ **Sincronização** | Opcional: o mesmo `dados.db` no computador, no celular e no navegador — guardado no **seu** Google Drive, ou direto com o programa do computador, pelo **Tailscale** (sem nuvem). O que muda num aparelho aparece nos outros |
+| 🔒 **Privado** | Seus dados ficam no seu aparelho (arquivo SQLite) e, se você ligar a sincronização, no seu Google Drive ou no seu computador. Não existe servidor do Fluxo de Caixa |
 
 ## Como usar
 
@@ -47,7 +47,7 @@ python tabela_dinamica.py
 
 ### Opção 3 — No celular ou no navegador (versão web)
 
-Abra **https://psrs2000.github.io/Fluxo-de-Caixa/web/** — funciona no celular (Android e iPhone) e em qualquer navegador, e pode ser instalado como app. Veja a seção 12 do manual; para usar os mesmos dados no computador e no celular, a seção 13 (sincronização pelo Google Drive).
+Abra **https://psrs2000.github.io/Fluxo-de-Caixa/web/** — funciona no celular (Android e iPhone) e em qualquer navegador, e pode ser instalado como app. Veja a seção 12 do manual; para usar os mesmos dados no computador e no celular, a seção 13 (sincronização pelo Google Drive) ou a seção 14 (direto com o computador, pelo Tailscale).
 
 ## Documentação
 
@@ -77,8 +77,9 @@ Distribuído sob a licença **[MIT](LICENSE)** — use, modifique e distribua à
 11. [Onde ficam seus dados e como fazer backup](#11-onde-ficam-seus-dados-e-como-fazer-backup)
 12. [Versão web — no celular e no navegador](#12-versão-web--no-celular-e-no-navegador)
 13. [Sincronização pelo Google Drive — computador, celular e navegador](#13-sincronização-pelo-google-drive--computador-celular-e-navegador)
-14. [Perguntas frequentes e dicas](#14-perguntas-frequentes-e-dicas)
-15. [Glossário rápido](#15-glossário-rápido)
+14. [Sincronização direta com o computador, pelo Tailscale](#14-sincronização-direta-com-o-computador-pelo-tailscale)
+15. [Perguntas frequentes e dicas](#15-perguntas-frequentes-e-dicas)
+16. [Glossário rápido](#16-glossário-rápido)
 
 ---
 
@@ -482,7 +483,7 @@ O filtro de Ano/Mês e o agrupamento (Mês/Ano) escolhido são lembrados entre u
 
 ## 9. Aba "Configurações" — senha, banco de dados e backup
 
-Esta aba reúne os ajustes administrativos do programa: segurança de acesso, qual banco de dados está em uso, e backup.
+Esta aba reúne os ajustes administrativos do programa: segurança de acesso, qual banco de dados está em uso, backup e a sincronização com o celular. Se a janela for pequena, aparece uma barra de rolagem.
 
 ![Aba Configurações](manual_assets/10_aba_configuracoes.png)
 
@@ -492,7 +493,7 @@ Mostra o caminho completo do arquivo `.db` que está em uso no momento. Clique e
 
 > Ao trocar de banco, o programa pede confirmação e, em seguida, **recarrega todas as abas automaticamente** com os dados do novo arquivo.
 
-> **Usando também no celular?** Com a sincronização pelo Google Drive, o programa deve apontar para o `dados.db` da pasta do Google Drive (`G:\Meu Drive\Fluxo de Caixa\dados.db`) — veja a seção 13.
+> **Usando também no celular?** Com a sincronização pelo Google Drive, o programa deve apontar para o `dados.db` da pasta do Google Drive (`G:\Meu Drive\Fluxo de Caixa\dados.db`) — veja a seção 13. Com a sincronização direta pelo Tailscale (seção 14), o programa continua usando o `dados.db` de sempre, em qualquer pasta.
 
 ### 9.2 Senha de Acesso ao Programa
 
@@ -537,6 +538,18 @@ Aqui você ajusta esse número em **"Exibir no máximo [N] lançamentos na tabel
 
 Para se ter uma ideia do ganho, com uma base de **100 mil lançamentos**: abrir o programa caiu de ~28 s para ~2 s, e salvar um lançamento caiu de ~5 s para menos de **0,1 s**.
 
+### 9.6 Celular — sincronização pelo Tailscale
+
+Na tela, este quadro fica logo abaixo de **Banco de Dados**. Ele liga a **sincronização direta com o celular**: o app do celular usa o mesmo `dados.db` deste computador, sem nuvem no meio, pelo Tailscale. O passo a passo completo está na **seção 14**.
+
+| Item | Para que serve |
+|---|---|
+| **Permitir que o celular sincronize com este computador** | Liga (ou desliga) o atendimento ao celular. Fica lembrado para as próximas aberturas |
+| **Endereço** | O endereço deste computador na sua rede Tailscale (ex.: `https://meu-pc.tail1234.ts.net`), para digitar no celular. **Copiar** copia o endereço |
+| **Código** | O código de pareamento (ex.: `K7QM-3XPA`), também digitado no celular. **Novo código** troca o código: os celulares já pareados passam a pedir o novo |
+| **Situação** | ✅ **Pronto**, ou o que falta fazer (ligar o HTTPS na conta Tailscale na primeira vez, ligar o Tailscale…) |
+| **Último contato** | Quando um celular falou com o computador pela última vez (ex.: *iPhone às 19:06:12*) |
+
 ---
 
 ## 10. Exportando para Excel e CSV
@@ -561,13 +574,13 @@ Seus dados ficam salvos em dois arquivos, na mesma pasta onde está o programa:
 | Arquivo | Conteúdo |
 |---|---|
 | `dados.db` | **Todos os seus lançamentos financeiros.** Este é o arquivo mais importante — faça backup dele regularmente! |
-| `config.json` | Suas preferências de tela: filtros salvos, larguras de colunas, configuração da Tabela Dinâmica e do Dashboard, tamanho/posição da janela |
+| `config.json` | Suas preferências de tela: filtros salvos, larguras de colunas, configuração da Tabela Dinâmica e do Dashboard, tamanho/posição da janela — e as opções da sincronização com o celular (inclusive o código de pareamento) |
 
 > **Dica de backup:** copie o arquivo `dados.db` periodicamente (por exemplo, semanalmente) para um pendrive, e-mail para você mesmo, ou serviço de nuvem (Google Drive, OneDrive, Dropbox). Se você perder ou corromper esse arquivo sem backup, perde todo o histórico de lançamentos.
 
 Se você quiser "zerar" o programa e recomeçar do nada, basta apagar (ou mover para outro lugar) o arquivo `dados.db` — o programa cria um novo banco vazio automaticamente na próxima vez que for aberto.
 
-> **E na versão web?** Lá os dados ficam guardados no próprio navegador de cada aparelho (celular ou computador), no mesmo formato do `dados.db`. Para guardar uma cópia ou levar os dados para outro aparelho, use a aba **Arquivo** — veja as seções 12.2 e 12.5. Com a **sincronização pelo Google Drive** ligada, o mesmo `dados.db` fica também no seu Google Drive e é usado por todos os aparelhos (seção 13).
+> **E na versão web?** Lá os dados ficam guardados no próprio navegador de cada aparelho (celular ou computador), no mesmo formato do `dados.db`. Para guardar uma cópia ou levar os dados para outro aparelho, use a aba **Arquivo** — veja as seções 12.2 e 12.5. Com a **sincronização pelo Google Drive** ligada, o mesmo `dados.db` fica também no seu Google Drive e é usado por todos os aparelhos (seção 13); com a **sincronização direta pelo Tailscale**, o celular usa o próprio `dados.db` do computador (seção 14).
 
 ---
 
@@ -583,8 +596,8 @@ Além do programa para o computador, o Fluxo de Caixa tem uma **versão web**: o
 
 Alguns pontos importantes antes de começar:
 
-- **Os dados ficam no próprio aparelho.** O site só entrega o "programa": não existe nenhum servidor do Fluxo de Caixa guardando seus lançamentos. Eles ficam no navegador daquele aparelho — e, se você ligar a sincronização, também no **seu** Google Drive (seção 13).
-- **Sem sincronização, cada aparelho tem a sua base.** O que você lança no celular não aparece sozinho no computador (e vice-versa). Para usar os mesmos dados em todos os aparelhos, ligue a **sincronização pelo Google Drive** (seção 13) — ou leve o arquivo `dados.db` de um para o outro (seção 12.2).
+- **Os dados ficam no próprio aparelho.** O site só entrega o "programa": não existe nenhum servidor do Fluxo de Caixa guardando seus lançamentos. Eles ficam no navegador daquele aparelho — e, se você ligar a sincronização, também no **seu** Google Drive (seção 13) ou no **seu** computador (seção 14).
+- **Sem sincronização, cada aparelho tem a sua base.** O que você lança no celular não aparece sozinho no computador (e vice-versa). Para usar os mesmos dados em todos os aparelhos, ligue a **sincronização** — pelo **Google Drive** (seção 13) ou **direto com o computador, pelo Tailscale** (seção 14) — ou leve o arquivo `dados.db` de um para o outro (seção 12.2).
 - **O arquivo é o mesmo do programa do computador.** O `dados.db` da versão web abre no programa do computador, e o do computador abre na versão web.
 - **Funciona sem internet** depois da primeira vez — principalmente se você instalar o app (seção 12.1).
 
@@ -610,7 +623,7 @@ Instalado, ele ganha um ícone, abre como um aplicativo (sem a barra do navegado
 
 A aba **Arquivo** (no celular, dentro de **Mais**) é a "ponte" entre os aparelhos:
 
-> Com a **sincronização pelo Google Drive** ligada (seção 13), não é preciso levar o arquivo de um aparelho para o outro: tudo vai e volta sozinho. A aba Arquivo continua útil para cópias de segurança, planilhas e exportação.
+> Com a **sincronização** ligada (pelo Google Drive, seção 13, ou direto com o computador, seção 14), não é preciso levar o arquivo de um aparelho para o outro: tudo vai e volta sozinho. A aba Arquivo continua útil para cópias de segurança, planilhas e exportação.
 
 | Botão | O que faz |
 |---|---|
@@ -652,9 +665,9 @@ As abas **Tabela** (Tabela Dinâmica), **Dashboard**, **Médias** e **Categorias
 
 ![Senha de acesso e backup automático na versão web](manual_assets/14_web_configuracoes.png)
 
-- **Sincronização com a nuvem:** é o primeiro bloco das Configurações — veja a seção 13.
+- **Sincronização:** é o primeiro bloco das Configurações. Dois caminhos: **☁️ Conectar ao Google Drive** (seção 13) ou **🖥️ Conectar ao computador (Tailscale)** (seção 14).
 - **Validação de datas:** igual à do computador (seção 9.4).
-- **Senha de acesso:** mesmas regras do computador (pelo menos 4 caracteres, digitada duas vezes). É pedida ao abrir o app e também quando ele volta depois de **5 minutos fora da tela** — no celular o app quase nunca é "fechado" de verdade. Cada aparelho tem a sua senha. Se esquecer, a tela de entrada tem **Esqueci a senha**: ele **apaga os dados daquele aparelho** (pedindo confirmação duas vezes) para você recomeçar a partir de uma cópia (`dados.db`) — ou, com a sincronização, conectando de novo ao Google Drive (seção 13.4).
+- **Senha de acesso:** mesmas regras do computador (pelo menos 4 caracteres, digitada duas vezes). É pedida ao abrir o app e também quando ele volta depois de **5 minutos fora da tela** — no celular o app quase nunca é "fechado" de verdade. Cada aparelho tem a sua senha. Se esquecer, a tela de entrada tem **Esqueci a senha**: ele **apaga os dados daquele aparelho** (pedindo confirmação duas vezes) para você recomeçar a partir de uma cópia (`dados.db`) — ou, com a sincronização, conectando de novo ao Google Drive ou ao computador (seções 13.4 e 14.6).
 - **Backup automático** (só no **Chrome ou Edge do computador**): marque **Fazer backup automático** e escolha a pasta. A cópia tem o mesmo nome do programa do computador (`backup_auto_AAAAMMDD_HHMMSS.db`) e ficam só as **10 mais recentes**. Como o navegador não avisa com segurança quando a aba é fechada, a cópia é gravada **enquanto você usa**: 2 minutos depois da última alteração e ao sair do app — cada abertura do app vira um arquivo. Escolhendo uma pasta do OneDrive, Google Drive ou Dropbox, a cópia vai também para a nuvem.
   > Ao reabrir o app, o navegador pode pedir de novo licença para usar a pasta: aparece um aviso na aba Dados com o botão **Permitir**. Se o navegador oferecer *"Permitir em todas as visitas"*, escolha essa opção.
 - **Cópia manual e lembrete:** **💾 Fazer cópia agora** guarda (ou compartilha) o `dados.db`. Se passar o número de dias escolhido (7, de início) sem nenhuma cópia, aparece um lembrete no topo da aba Dados. Com o backup automático funcionando, o lembrete não aparece. No celular, onde não existe backup automático, é este lembrete que protege seus dados — **faça as cópias**: se o celular for perdido ou o navegador for limpo, só uma cópia guardada em outro lugar recupera os lançamentos (com a sincronização ligada, o Google Drive também guarda o arquivo).
@@ -672,7 +685,7 @@ As abas **Tabela** (Tabela Dinâmica), **Dashboard**, **Médias** e **Categorias
 | **Banco de dados** | Pode trocar de arquivo `.db` em Configurações | Um banco por aparelho; troca-se com **Arquivo → Abrir dados.db** |
 | **Senha** | Pedida ao abrir | Ao abrir e depois de 5 minutos fora da tela; **Esqueci a senha** apaga os dados do aparelho |
 | **Backup automático** | Ao fechar o programa | Enquanto usa (só Chrome/Edge no computador); no celular, lembrete de cópia |
-| **Sincronização com a nuvem** | Pela pasta do **Google Drive para computador**: o programa percebe quando o arquivo muda e atualiza a tela | **Direto com o Google Drive**, pelo próprio app (seção 13) |
+| **Sincronização** | Pela pasta do **Google Drive para computador** (o programa percebe quando o arquivo muda e atualiza a tela), ou atendendo o celular direto, **pelo Tailscale** | **Direto com o Google Drive** (seção 13) ou **direto com o programa do computador**, pelo Tailscale (seção 14) |
 | **Itens marcados nas Médias** | Começam desmarcados a cada abertura | Ficam lembrados |
 
 ---
@@ -687,6 +700,8 @@ O arquivo fica no **seu Google Drive**, numa pasta chamada **Fluxo de Caixa**. C
 |---|---|
 | **Versão web** (celular ou navegador) | Conversa **direto com o Google Drive**, pela internet. Cada alteração vai na hora |
 | **Programa do computador** | Usa o arquivo pela **pasta do Google Drive no computador** (`G:\Meu Drive\Fluxo de Caixa\dados.db`). Quem leva e traz as alterações é o aplicativo **Google Drive para computador**, do próprio Google |
+
+> **Prefere não usar nuvem?** Veja a **seção 14**: o celular conversa direto com o programa do computador, pelo Tailscale, e o arquivo fica só no computador.
 
 **O que você precisa:**
 
@@ -761,7 +776,114 @@ Faça nesta ordem — primeiro no computador, depois no celular:
 
 ---
 
-## 14. Perguntas frequentes e dicas
+## 14. Sincronização direta com o computador, pelo Tailscale
+
+Outra forma de usar **o mesmo `dados.db` no computador e no celular**, sem nuvem no meio: o app do celular conversa **direto com o programa do computador**. O arquivo fica onde sempre esteve — no computador — e o próprio programa entrega e recebe as alterações do celular.
+
+Quem liga os dois é o **Tailscale**, um aplicativo gratuito para uso pessoal que cria uma **rede particular entre os seus aparelhos**: o celular alcança o computador **de qualquer lugar** — no Wi-Fi de casa, no 4G/5G ou em outra rede —, e nenhum outro aparelho da internet alcança.
+
+| | Google Drive (seção 13) | Computador, pelo Tailscale (esta seção) |
+|---|---|---|
+| **Onde fica o arquivo** | No seu Google Drive | No computador, onde sempre esteve |
+| **O que instalar** | Google Drive para computador | Tailscale, no computador e no celular |
+| **Conta** | Conta Google | Conta Tailscale (dá para entrar com Google, Microsoft, Apple ou GitHub) |
+| **Quando sincroniza** | Sempre que houver internet | Quando o computador está ligado, com o programa aberto |
+| **No computador** | O Google Drive leva de segundos a um minuto para trazer o que veio do celular | Na hora: o próprio programa recebe e atualiza a tela |
+
+> Com o computador desligado ou o programa fechado, o celular continua funcionando normalmente: as alterações ficam guardadas nele e vão quando o computador estiver ao alcance de novo.
+
+**O que você precisa:**
+
+- o programa do computador na **versão 1.06 ou mais nova** (é ela que tem o quadro **Celular** nas Configurações);
+- o **Tailscale** instalado no computador e no celular, **com a mesma conta**;
+- a versão web no celular (seção 12) — de preferência instalada como app (seção 12.1).
+
+### 14.1 Instalando o Tailscale (uma vez só)
+
+1. **No computador:** baixe em **tailscale.com/download**, instale e clique em **Log in** — dá para entrar com uma conta Google, Microsoft, Apple ou GitHub. O Tailscale fica com um ícone perto do relógio.
+2. **No celular:** instale o app **Tailscale** (App Store ou Google Play), entre com **a mesma conta** e aceite quando o celular pedir para adicionar a configuração de VPN. Deixe-o ligado (**Connected**).
+3. Pronto: no app do Tailscale, os dois aparelhos aparecem na lista. Não é preciso abrir portas no roteador nem configurar mais nada.
+
+> O Tailscale aparece no celular como uma "VPN", mas só cuida do caminho entre os **seus** aparelhos: o resto da internet do celular continua indo pelo caminho de sempre.
+
+### 14.2 Ligando no computador
+
+![O quadro Celular nas Configurações do programa, na primeira vez: falta ligar o HTTPS na conta Tailscale](manual_assets/19_computador_celular.png)
+
+1. No programa, vá em **Configurações** e, no quadro **Celular — sincronização pelo Tailscale** (logo abaixo de Banco de Dados), marque **Permitir que o celular sincronize com este computador**.
+2. **Só na primeira vez:** a **Situação** pede para *ligar o HTTPS na sua conta Tailscale*. Clique em **clique aqui**, entre na conta Tailscale (se pedir) e confirme. Isso deixa o Tailscale dar ao computador um endereço com cadeado (HTTPS), que o navegador do celular exige. Em alguns segundos a tela fica pronta sozinha.
+3. Quando aparecer **✅ Pronto**, o quadro mostra (veja a imagem da seção 9):
+    - **Endereço:** o endereço do computador na sua rede Tailscale, como `https://meu-pc.tail1234.ts.net` (botão **Copiar**);
+    - **Código:** o código de pareamento, como `K7QM-3XPA` — é ele que impede que outro aparelho use o seu arquivo.
+
+A opção fica lembrada: nas próximas vezes, o programa já abre atendendo o celular.
+
+> **Outras mensagens na Situação:**
+>
+> - *O Tailscale não está instalado* ou *está desligado*: instale ou ligue o Tailscale (ícone perto do relógio) e clique em **Tentar de novo**.
+> - *Access denied*: no Windows, abra o **Prompt de Comando como administrador** e rode uma vez `tailscale serve --bg 8765`; depois clique em **Tentar de novo**.
+> - *A porta 8765 já está em uso*: o programa está aberto duas vezes — feche um deles.
+
+### 14.3 Ligando no celular
+
+![Ligando no celular: Conectar ao computador, digitar o endereço e o código, e pronto](manual_assets/17_web_computador_ligar.png)
+
+1. Com o Tailscale ligado no celular, abra a versão web e vá em **Mais → Configurações → 🖥️ Conectar ao computador (Tailscale)**.
+2. Digite o **endereço** (pode ser sem o `https://`) e o **código** que aparecem no programa e toque em **Conectar**. O app confere os dois na hora; se algo estiver errado, ele explica o quê (código errado, computador fora do alcance, programa fechado).
+3. Pronto: o app abre o `dados.db` do computador. Se o celular tinha lançamentos que não estão no computador, ele pergunta o que fazer com eles — **Juntar** ou **Ficar só com os do computador** —, como no Google Drive (seção 13.1).
+
+> **Teste rápido do caminho:** com o Tailscale ligado no celular, abra o endereço do computador no navegador. Se aparecer *"✅ O celular chegou ao computador pelo Tailscale"*, está tudo certo com a conexão.
+
+> Cada aparelho é pareado uma vez só: o endereço e o código ficam guardados nele. Dá para ligar vários celulares (e navegadores) ao mesmo computador.
+
+### 14.4 No dia a dia
+
+![No dia a dia: novidade vinda do computador, computador fora do alcance e código trocado no programa](manual_assets/18_web_computador_uso.png)
+
+**No celular**, funciona como na sincronização pelo Google Drive (seção 13.2): cada alteração vai para o computador em cerca de 2 segundos, e o app confere se há novidades ao abrir, ao voltar para ele e a cada 15 segundos (aviso: *"1 lançamento novo vindo do computador"*). O indicador do topo ganha um 🖥️:
+
+| Indicador | Significado |
+|---|---|
+| 🖥️ **Sincronizado** | Tudo em dia com o computador |
+| 🖥️ **Enviando…** | Mandando as últimas alterações |
+| 🖥️ **Sem conexão** ou **Aguardando o computador** | O computador está desligado (ou dormindo), o programa está fechado, ou o Tailscale está desligado no celular. Pode continuar usando: as alterações ficam guardadas e vão quando ele voltar |
+| 🖥️ **Código novo** | O código foi trocado no programa (**Novo código**). Toque em **Digitar o código** e digite o código novo — o endereço já vem preenchido |
+| 🖥️ **Erro** | Algo impediu a sincronização; a explicação aparece em Configurações |
+
+**No programa do computador:**
+
+- o que chega do celular aparece **na hora**: a tela se atualiza sozinha e a barra de baixo avisa *"Dados atualizados às HH:MM: vieram do celular."* (se houver uma janela aberta, ele espera você fechá-la);
+- o quadro **Celular** mostra o **Último contato** (ex.: *iPhone às 19:06:12*);
+- o que você lança no programa chega ao celular na próxima conferência do app.
+
+**Quando os dois mexem ao mesmo tempo**, vale o mesmo da seção 13.3: o app junta as alterações lançamento por lançamento e, se o **mesmo** lançamento foi alterado nos dois, fica a alteração feita no celular. O programa só aceita o arquivo do celular se ele partiu da versão que está no computador naquele momento; se o computador gravou algo no meio do caminho, o celular junta de novo antes de mandar — nada do computador se perde. Aqui não existem "cópias de conflito".
+
+### 14.5 Segurança e privacidade
+
+- **Só os seus aparelhos chegam ao computador.** O endereço `…ts.net` só funciona para aparelhos conectados à **sua** conta Tailscale; para o resto da internet, ele não existe. E, mesmo dentro da sua rede, cada aparelho precisa do **código de pareamento**. Depois de 20 tentativas com o código errado em 10 minutos, o programa recusa novas tentativas por alguns minutos.
+- **Conexão criptografada:** HTTPS, dentro da rede criptografada do Tailscale. O arquivo vai do celular para o computador sem passar por nenhuma nuvem; o Tailscale organiza o caminho entre os aparelhos, mas não recebe o conteúdo.
+- **O programa só aceita um `dados.db` inteiro e válido:** um arquivo danificado, ou que não é do Fluxo de Caixa, é recusado.
+- **Cópia de segurança automática:** antes de gravar o que veio do celular, o programa guarda uma cópia do `dados.db` na pasta **backups** (ao lado do arquivo), com o nome `antes_do_celular_AAAAMMDD_HHMMSS.db` — uma vez por dia e **sempre** que o arquivo do celular vier com muito menos lançamentos (por exemplo, depois de uma exclusão em massa). Ficam as 5 mais recentes.
+- **O código vazou ou o celular foi perdido?** Clique em **Novo código**: os aparelhos pareados param de sincronizar até receberem o código novo. Também dá para tirar o celular da sua conta no painel do Tailscale (**login.tailscale.com**).
+- **Bom saber:** o nome do computador aparece no endereço (`meu-pc.…ts.net`) e, por causa do certificado HTTPS, fica registrado em listas públicas de certificados — só o nome, nunca os dados. Se preferir, dê ao computador um nome neutro no painel do Tailscale antes de ligar a opção.
+
+### 14.6 Desligar e outras ações
+
+| Ação | O que acontece |
+|---|---|
+| **Desmarcar "Permitir que o celular sincronize"** (programa) | O programa para de atender e o endereço sai do ar. Os celulares ficam em **Sem conexão**, guardando as alterações |
+| **Novo código** (programa) | Os aparelhos pareados passam a pedir o código novo (**Digitar o código**) |
+| **Trocar de banco** em Configurações → Banco de Dados (programa) | O celular avisa que o programa passou a usar outro `dados.db`: toque em **📂 Usar o dados.db do computador** — se o celular tiver lançamentos que não estão no arquivo novo, ele pergunta se quer juntar |
+| **Desconectar do computador** (celular, Configurações) | Os dados continuam no celular, mas param de ir para o computador. Para ligar de novo, o endereço já vem preenchido |
+| **Arquivo → Abrir dados.db**, planilha com **Substituir tudo**, **Apagar todos os dados** e **Esqueci a senha** (celular) | Como no Google Drive (seção 13.4): o que substitui os dados do celular vale também para o arquivo do computador; apagar os dados do aparelho desliga a sincronização sem mexer no computador |
+
+> **Dá para usar o Google Drive junto?** Cada aparelho usa um caminho de cada vez. O programa pode até usar um `dados.db` que está na pasta do Google Drive, mas com o Tailscale isso não é necessário: o arquivo pode ficar em qualquer pasta do computador.
+
+> **Continue fazendo cópias de segurança** (seções 9.3 e 11): a sincronização copia também os enganos.
+
+---
+
+## 15. Perguntas frequentes e dicas
 
 **"Lancei um gasto com o sinal errado (positivo em vez de negativo) e agora os totais estão errados."**
 Vá até a aba Dados, encontre o lançamento na tabela (use os filtros para achar mais rápido), clique nele para carregá-lo no formulário, corrija o Valor e clique em "Atualizar".
@@ -789,12 +911,28 @@ Não existe recuperação automática de senha. É necessário abrir o arquivo `
 Na **versão web**, a tela de senha tem **Esqueci a senha**, que apaga os dados daquele aparelho para você recomeçar a partir de uma cópia (seção 12.5).
 
 **"Lancei uns gastos no celular e eles não aparecem no computador."**
-Sem a sincronização ligada, é assim mesmo: cada aparelho tem a sua base. Ligue a **sincronização pelo Google Drive** (seção 13) ou leve o arquivo `dados.db` pela aba **Arquivo** da versão web (seção 12.2).
-Com a sincronização ligada, confira:
+Sem a sincronização ligada, é assim mesmo: cada aparelho tem a sua base. Ligue a **sincronização** — pelo Google Drive (seção 13) ou direto com o computador, pelo Tailscale (seção 14) — ou leve o arquivo `dados.db` pela aba **Arquivo** da versão web (seção 12.2).
+Com a sincronização pelo **Tailscale**, veja a próxima pergunta. Com a sincronização pelo **Google Drive**, confira:
 
 - no programa do computador, em **Configurações → Banco de Dados**, o caminho deve começar com `G:\Meu Drive\Fluxo de Caixa\` — se apontar para outra pasta, o programa está usando outra base;
 - o **Google Drive para computador** precisa estar aberto e conectado (ícone na barra de tarefas, perto do relógio);
 - o Google Drive para computador pode levar até um minuto (às vezes mais) para trazer a novidade; o programa atualiza a tela sozinho assim que ela chega.
+
+**"No celular aparece 'Sem conexão com o computador' (ou 'Aguardando o computador')."**
+Confira, nesta ordem:
+
+- o computador está ligado e **não está dormindo** (em suspensão, ele não responde — nas opções de energia do Windows dá para evitar que ele durma enquanto está na tomada);
+- o programa está aberto, com **Permitir que o celular sincronize** marcado e a Situação em **✅ Pronto**;
+- o **Tailscale está ligado** (Connected) no celular e no computador, com a mesma conta;
+- **teste rápido:** abra o endereço do computador no navegador do celular. Se aparecer *"O celular chegou ao computador pelo Tailscale"*, o caminho está bom e o problema está no app (toque em **🔄 Sincronizar agora**); se não abrir, o problema está no Tailscale ou no computador.
+
+Enquanto isso, pode continuar lançando no celular: nada se perde.
+
+**"A sincronização pelo Tailscale funciona fora de casa, no 4G/5G?"**
+Funciona: o Tailscale liga o celular ao computador de qualquer rede, desde que o computador esteja ligado, com internet e com o programa aberto.
+
+**"Apareceu 'Código novo' no topo do app."**
+O código de pareamento foi trocado no programa do computador (**Novo código**). Toque em **Digitar o código** e digite o código que aparece agora no programa, em **Configurações → Celular**.
 
 **"No celular, a janela 'Escolha o dados.db' aparece vazia."**
 Confira se você entrou com a **mesma conta Google** usada no computador. Lembre também que o app só enxerga o `dados.db` que **ele mesmo** criou (seção 13.1): um arquivo copiado para o Drive pelo computador não aparece. Nesse caso, abra esse arquivo na versão web (**Arquivo → Abrir dados.db**) e use **➕ Criar o dados.db no Google Drive**.
@@ -810,7 +948,7 @@ No iPhone nenhum site pode mostrar esse botão. Instale pelo Safari: **Compartil
 
 ---
 
-## 15. Glossário rápido
+## 16. Glossário rápido
 
 | Termo | Significado |
 |---|---|
@@ -826,11 +964,13 @@ No iPhone nenhum site pode mostrar esse botão. Instale pelo Safari: **Compartil
 | **Importar** | Trazer dados de um arquivo externo (Excel ou CSV) para dentro do programa |
 | **Média por período** | Soma de tudo no intervalo dividida pela quantidade de meses (ou anos) do intervalo, medida pelos dias corridos — o valor típico por mês/ano |
 | **Backup** | Uma cópia de segurança do banco de dados, guardada em outro local |
-| **Versão web** | O Fluxo de Caixa rodando no navegador (celular ou computador), com os dados guardados no próprio aparelho (e, com a sincronização ligada, também no seu Google Drive) |
+| **Versão web** | O Fluxo de Caixa rodando no navegador (celular ou computador), com os dados guardados no próprio aparelho (e, com a sincronização ligada, também no seu Google Drive ou no seu computador) |
 | **App instalado** | A versão web com ícone na tela, abrindo como aplicativo e funcionando sem internet |
-| **Sincronização** | Usar o mesmo `dados.db` em vários aparelhos ao mesmo tempo, guardado no seu Google Drive: o que muda em um aparece nos outros |
+| **Sincronização** | Usar o mesmo `dados.db` em vários aparelhos ao mesmo tempo — guardado no seu Google Drive, ou no próprio computador, pelo Tailscale: o que muda em um aparece nos outros |
 | **Google Drive para computador** | O aplicativo do Google que mantém uma pasta do computador (a unidade `G:`) igual ao seu Google Drive na nuvem |
 | **Cópia de conflito** | Uma segunda versão do arquivo que a nuvem guarda quando ele foi alterado em dois lugares ao mesmo tempo sem conexão (ex.: `dados (1).db`) |
+| **Tailscale** | Aplicativo que cria uma rede particular e criptografada entre os seus aparelhos, para o celular alcançar o computador de qualquer lugar |
+| **Código de pareamento** | O código de 8 letras e números (ex.: `K7QM-3XPA`) mostrado no programa, que cada celular digita uma vez para poder sincronizar com o computador |
 
 ---
 
