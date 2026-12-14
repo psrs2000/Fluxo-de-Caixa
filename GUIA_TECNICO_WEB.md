@@ -88,7 +88,65 @@ O Google só deixa um app acessar o Drive de alguém se esse app estiver cadastr
 
 > A **chave secreta do cliente** (*client secret*) **não é usada**: o login acontece todo no navegador. Não coloque nenhum segredo no código.
 
-### 4.1 Passo a passo (uns 10 minutos)
+### 4.1 Entendendo antes de fazer
+
+Os passos do Console (seção 4.2) ficam fáceis quando se sabe **para que serve cada peça no momento do login**.
+
+**A comparação: um prestador de serviço num condomínio.** O **Google** é um condomínio enorme. O **Google Drive de cada pessoa** é o apartamento dela. O **app** é um prestador de serviço que quer entrar no apartamento para mexer num único armário: o `dados.db` que ele mesmo montou. A portaria (`accounts.google.com`) não deixa entrar qualquer um. A empresa do prestador precisa estar registrada, com ficha, crachá e autorização do morador. O **Google Cloud Console** é a administração do condomínio, onde se faz esse registro.
+
+| No condomínio | No Google Cloud Console |
+|---|---|
+| Registrar a empresa | **Projeto** (ex.: "Fluxo de Caixa") |
+| Dizer que serviço ela presta | **Ativar a API** (Google Drive API) |
+| Ficha da empresa: nome, contato | **Google Auth Platform → Branding** |
+| Quem pode chamar o prestador | **Público-alvo** (em teste: só a lista de usuários de teste) |
+| Em que ele pode mexer | **Acesso a dados → escopo** (`drive.file` = só os arquivos que o app criou) |
+| Crachá, com o endereço da empresa | **Cliente OAuth** → o **ID do cliente** + o endereço de volta |
+| Chave temporária entregue pela portaria | **Token** (vale 1 hora) |
+
+> A antiga **"Tela de consentimento OAuth"**, citada em tutoriais mais velhos, hoje é a **Google Auth Platform**. As partes dela são Branding, Público-alvo, Acesso a dados e Clientes.
+
+**O que acontece num login:**
+
+1. A pessoa toca **☁️ Conectar ao Google Drive**.
+2. O app leva o navegador até a portaria e mostra três coisas:
+    - o **crachá**: o ID do cliente;
+    - **para onde devolver a pessoa**: o endereço do app;
+    - **o que quer**: o escopo `drive.file`.
+3. A portaria confere:
+    - esse crachá existe?
+    - o endereço de volta é o que está registrado no crachá?
+    - se o app está em teste, essa conta está na lista de usuários de teste?
+4. A portaria mostra a **tela de consentimento**: o nome do app, que vem do Branding, e o que ele pede, que vem do escopo.
+5. A pessoa aceita, e a portaria a devolve ao app com uma **chave de 1 hora**, o token.
+6. Com a chave, o app chama o Google Drive. O Drive confere se a chave é válida e se o **serviço foi ativado** no projeto.
+
+**Por que os passos estão nessa ordem.** Cada passo da seção 4.2 prepara um desses momentos:
+
+| Passo (4.2) | O que você está fazendo | Se faltar ou errar… |
+|---|---|---|
+| 1. Projeto | Registrando a empresa. Tudo o que vem depois fica dentro dele | Nada existe. Confira sempre se o projeto certo está selecionado no topo da página |
+| 2. Ativar a API | Ligando o serviço. Num projeto novo, tudo vem desligado | O login funciona, mas o Drive recusa (erro 403: a *Google Drive API* não foi usada no projeto ou está desativada) |
+| 3. Tela de consentimento | Preenchendo a ficha (nome, e-mail de suporte) e escolhendo **Externo** (qualquer conta Google, não só as de uma empresa) | O Google não deixa criar o crachá sem a ficha |
+| 4. Usuários de teste | Fazendo a lista de convidados enquanto o app está em teste | Conta fora da lista: *"Acesso bloqueado"* (erro 403: `access_denied`) |
+| 5. Permissão (escopo) | Dizendo em que o app vai mexer: só no que ele criar | A tela de consentimento não mostra a permissão certa, e o Drive recusa o acesso |
+| 6. Cliente OAuth | Fazendo o crachá, com o endereço para onde a portaria pode devolver a pessoa | `redirect_uri_mismatch`: o endereço não bate letra por letra, com a barra no final |
+| 7. No código | Dando o crachá ao app (`CLIENT_ID`) | Sem o ID, o botão do Google Drive nem aparece |
+| Depois: publicar (4.3) | Abrindo a portaria para qualquer conta | Em teste, só os convidados entram, aparece *"O Google não verificou este app"* e o *Entrar de novo* volta toda semana |
+
+**E o Search Console?** Ele não faz parte do Cloud. É outro serviço do Google, uma espécie de cartório que prova que **você é o dono do site** (`SEU_USUARIO.github.io/...`). Serve para pedir a revisão do aviso "Site perigoso" (seção 6). É também a prova que o Google pode pedir quando o Branding aponta para páginas do seu site, como a página inicial e a política de privacidade.
+
+**Mini-glossário:**
+
+- **ID do cliente:** o crachá. É público e vai no código, sem problema.
+- **Segredo do cliente** (*client secret*): uma senha da empresa. Este app **não usa**, porque o login acontece todo no navegador.
+- **Escopo:** a lista de portas que o app pede para abrir.
+- **Token:** a chave temporária. Quando vence, o app volta à portaria e retorna sem perguntar nada (seção 4.5).
+- **Em teste × publicado:** portaria com lista de convidados × portaria aberta (seção 4.3).
+
+> **Precisa mesmo?** O cadastro no Google só é necessário para sincronizar pelo **Google Drive**. Quem usa só a sincronização direta com o computador, pelo **Tailscale** (seção 9), não precisa de nada disso.
+
+### 4.2 Passo a passo (uns 10 minutos)
 
 Em **[console.cloud.google.com](https://console.cloud.google.com/)**, entre com a sua conta Google:
 
@@ -114,7 +172,7 @@ Em **[console.cloud.google.com](https://console.cloud.google.com/)**, entre com 
 
 > O Google avisa que mudanças no cliente OAuth podem levar de alguns minutos a algumas horas para valer. Se o login der *"redirect_uri_mismatch"*, confira o endereço do passo 6 letra por letra.
 
-### 4.2 Modo de teste × publicado
+### 4.3 Modo de teste × publicado
 
 | | **Em teste** | **Publicado (em produção)** |
 |---|---|---|
@@ -134,13 +192,13 @@ Como o app pede só o escopo `drive.file`, que o Google classifica como **não s
 
 A política de privacidade (`web/privacidade.html`) já traz a declaração de **"Uso Limitado"** exigida pela *Google API Services User Data Policy*. Na sua cópia, troque os endereços e o contato.
 
-### 4.3 O que a permissão `drive.file` implica
+### 4.4 O que a permissão `drive.file` implica
 
 - O app **só enxerga os arquivos que ele mesmo criou** no Drive da pessoa. Por isso o `dados.db` precisa ser **criado pelo app** (botão *➕ Criar o dados.db no Google Drive*, que cria `Meu Drive/Fluxo de Caixa/dados.db`). Um arquivo copiado para o Drive de outro jeito não aparece na lista — e o app criaria outra pasta "Fluxo de Caixa" se a pessoa tivesse criado uma à mão.
 - Pelos relatos de outros projetos, a "posse" do arquivo fica com o **cadastro** (o ID do cliente): **uma cópia do app com outro ID não enxerga o arquivo criado por outra**. Ao trocar de cópia, abra o `dados.db` na nova (Arquivo → Abrir dados.db) e crie o arquivo de novo.
 - O programa do computador **não depende disso**: ele usa o arquivo pela pasta do *Google Drive para computador*, que enxerga tudo.
 
-### 4.4 Como o login funciona
+### 4.5 Como o login funciona
 
 - **Fluxo de token no navegador** (*OAuth 2.0 implicit flow*, `response_type=token`), por **redirecionamento da página inteira** — funciona também no app instalado do iPhone, onde janelas *pop-up* falham.
 - O token vale **1 hora** e não há *refresh token* num app só de navegador. Quando ele vence, o app vai ao Google com `prompt=none` e `login_hint` (a conta já usada) e volta sem pedir nada — ao abrir o app, ao voltar para ele e quando a internet volta, nunca com um formulário aberto. Uma trava de 2 minutos impede repetições em sequência.
