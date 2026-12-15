@@ -40,6 +40,7 @@ Arquivos da pasta `web/`:
 | `js/app.js` | Início: carrega o banco, a senha e as abas |
 | `js/db.js` | O banco SQLite no navegador (abrir, gravar no IndexedDB, exportar) |
 | `js/dados.js`, `pivot.js`, `dashboard.js`, `medias.js`, `categorias.js` | As abas (os cálculos seguem os do programa do computador) |
+| `js/desfazer.js` | Desfazer da aba Dados: até 20 passos, botão ↶ Desfazer e Ctrl+Z. Antes de desfazer, confere se o lançamento ainda está como ficou (se mudou depois, pela sincronização, fica como está) |
 | `js/arquivo.js`, `backup.js`, `config.js`, `senha.js` | Aba Arquivo, backup automático, Configurações e senha de acesso |
 | `js/nuvem.js` | Motor de sincronização e as telas dela (genérico, serve a todos os provedores) |
 | `js/gdrive.js`, `js/onedrive.js` | Conversa com o Google Drive e com o OneDrive (login, listar, baixar, enviar) |

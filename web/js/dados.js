@@ -8,6 +8,7 @@ import {
 import { toast, preencherSelect, lerConfig, gravarConfig } from "./ui.js";
 import { config } from "./config.js";
 import { exportarExcel, exportarCsv } from "./arquivo.js";
+import { registrar, rotulo, acao } from "./desfazer.js";
 
 const PASSO = 100;              // lançamentos mostrados por vez
 const NOVA = "__nova__";
@@ -246,18 +247,19 @@ function salvar() {
   if (editandoId != null) {
     const antes = { ...db.registros().find((r) => r.id === editandoId) };
     db.atualizar(editandoId, reg);
-    toast("Lançamento atualizado.", { texto: "Desfazer", fn: () => db.restaurarVarios([antes]) });
+    toast("Lançamento atualizado.", acao(registrar(rotulo("alteração", [antes]), [antes], [editandoId])));
   } else {
-    db.inserir(reg);
-    toast(`Lançamento salvo: ${fmtValor(reg.Valor)}`);
+    const id = db.inserir(reg);
+    toast(`Lançamento salvo: ${fmtValor(reg.Valor)}`, acao(registrar(rotulo("inclusão", [reg]), [], [id])));
   }
   $("dlg-lanc").close();
 }
 
 function excluirAtual() {
-  const antes = db.excluirVarios([editandoId]);
+  const id = editandoId;
+  const antes = db.excluirVarios([id]);
   $("dlg-lanc").close();
-  toast("Lançamento excluído.", { texto: "Desfazer", fn: () => db.reinserirVarios(antes) });
+  toast("Lançamento excluído.", acao(registrar(rotulo("exclusão", antes), antes, [id])));
 }
 
 function duplicarAtual() {
@@ -363,7 +365,7 @@ function excluirSelecionados() {
   const antes = db.excluirVarios(ids);
   sairSelecao();
   toast(n > 1 ? `${n} lançamentos excluídos.` : "Lançamento excluído.",
-    { texto: "Desfazer", fn: () => db.reinserirVarios(antes) }, 10000);
+    acao(registrar(rotulo("exclusão", antes), antes, ids)), 10000);
 }
 
 // ── alterar vários (o "Aplicar a Selecionados" do desktop) ────────────
@@ -487,7 +489,8 @@ function aplicarLote() {
   const n = loteRegs.length;
   const lista = campos.map((c) => NOMES_CAMPOS[c]).join(", ");
   if (!confirm(`Alterar ${lista} em ${n} lançamento${n > 1 ? "s" : ""} selecionado${n > 1 ? "s" : ""}?`)) return;
-  const antes = db.atualizarVarios(loteRegs.map((r) => r.id), (reg) => {
+  const ids = loteRegs.map((r) => r.id);
+  const antes = db.atualizarVarios(ids, (reg) => {
     for (const c of campos) {
       if (c === "Data") {
         // muda o dia e mantém a hora de cada lançamento
@@ -500,7 +503,7 @@ function aplicarLote() {
   $("dlg-lote").close();
   sairSelecao();
   toast(`${n} lançamento${n > 1 ? "s" : ""} alterado${n > 1 ? "s" : ""}.`,
-    { texto: "Desfazer", fn: () => db.restaurarVarios(antes) }, 10000);
+    acao(registrar(rotulo("alteração", antes), antes, ids)), 10000);
 }
 
 // ── exportar a lista filtrada ───────────────────────────────────────

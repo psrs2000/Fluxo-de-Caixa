@@ -658,7 +658,10 @@ As abas **Tabela** (Tabela Dinâmica), **Dashboard**, **Médias** e **Categorias
 - **Excluir ou alterar vários de uma vez:** toque em **☑️ Selecionar** (ou toque e segure um lançamento) e marque os que quiser. **Todos** marca a lista inteira (com os filtros aplicados) e tocar no cabeçalho de um dia marca o dia inteiro. A barra de baixo mostra quantos estão marcados e a soma deles:
     - **🗑️ Excluir** apaga os marcados (com confirmação);
     - **✏️ Alterar** é o *Aplicar a Selecionados* do computador: marque só os campos que quer mudar (Categoria, Sub-Categoria, Transação, Descrição, Data ou Valor) e o resto de cada lançamento fica como está. Ao mudar a data, a hora de cada um é mantida.
-- **Desfazer:** depois de salvar, excluir ou alterar, aparece por alguns segundos o botão **Desfazer**, que devolve tudo exatamente como estava.
+- **Desfazer:** o app guarda as **últimas 20** inclusões, edições, exclusões e alterações em lote feitas na aba Dados e as desfaz uma de cada vez, a mais recente primeiro: tudo volta exatamente como estava. Se um lançamento mudou depois (por exemplo, alterado em outro aparelho e trazido pela sincronização), ele fica como está, e o app avisa. A lista do que desfazer se perde ao fechar o app, ao abrir outro `dados.db` e ao importar uma planilha. Para desfazer:
+    - toque em **↶ Desfazer**, ao lado do total de lançamentos (ele só aparece quando há o que desfazer; parando o mouse em cima, ele diz o quê);
+    - ou, no computador, aperte **Ctrl+Z** (no Mac, **Cmd+Z**), fora dos campos de texto;
+    - ou, logo depois da ação, toque em **Desfazer** no aviso do rodapé.
 - **📤 Exportar lista:** gera um Excel ou CSV só com os lançamentos da lista atual (com os filtros e a pesquisa aplicados), como o *Exportar XLSX/CSV* da aba Dados do computador.
 
 ### 12.5 Configurações na versão web
@@ -681,7 +684,7 @@ As abas **Tabela** (Tabela Dinâmica), **Dashboard**, **Médias** e **Categorias
 | **Filtros da aba Dados** | Um campo por coluna, mais Ano e Mês | Uma pesquisa só, que procura em todos os campos, mais Ano e Mês |
 | **Ordem da lista de lançamentos** | Clicando no título da coluna | Sempre por data, do mais recente para o mais antigo |
 | **Quantos lançamentos a lista mostra** | 500 (configurável) | 100 por vez, com **Mostrar mais** |
-| **Desfazer** | Fica disponível até a próxima operação (Ctrl+Z) | Por alguns segundos depois de cada ação |
+| **Desfazer** | Fica disponível até a próxima operação (Ctrl+Z) | As **últimas 20** ações, uma de cada vez: botão **↶ Desfazer** na aba Dados ou **Ctrl+Z** no computador |
 | **Banco de dados** | Pode trocar de arquivo `.db` em Configurações | Um banco por aparelho; troca-se com **Arquivo → Abrir dados.db** |
 | **Senha** | Pedida ao abrir | Ao abrir e depois de 5 minutos fora da tela; **Esqueci a senha** apaga os dados do aparelho |
 | **Backup automático** | Ao fechar o programa | Enquanto usa (só Chrome/Edge no computador); no celular, lembrete de cópia |

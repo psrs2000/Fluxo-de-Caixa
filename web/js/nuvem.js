@@ -27,6 +27,7 @@ import { ErroEntrar, ErroRede, ErroConflito, ErroNaoAchado, ErroJaExiste } from 
 import { juntar, acrescentarFaltantes, ehBancoFluxo, iguais, contarLancamentos } from "./juntar.js";
 import { lerConfig, gravarConfig, toast, registrarCopia } from "./ui.js";
 import { esc } from "./util.js";
+import { limpar as limparDesfazer } from "./desfazer.js";
 
 const PROVEDORES = [gdrive, onedrive, computador];
 const CHAVE = "fluxo.nuvem", OBJ_BASE = "nuvem-base", OBJ_V0 = "nuvem-v0";
@@ -336,6 +337,7 @@ async function usarArquivo(id) {
     }
   }
   db.abrirArquivo(final, "nuvem");
+  limparDesfazer();               // outro arquivo: os passos de desfazer do anterior não valem aqui
   await gravarBase(final);
   gravar({
     arquivo: { id: m.id, nome: m.nome, caminho },
