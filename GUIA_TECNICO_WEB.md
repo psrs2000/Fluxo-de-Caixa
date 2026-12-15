@@ -54,10 +54,12 @@ Arquivos da pasta `web/`:
 
 ## 2. Onde está o código
 
-- **Programa do computador:** `tabela_dinamica.py`, no ramo `main`.
-- **Versão web:** pasta **`web/`** do ramo **`prototipo-pwa`** — **[github.com/psrs2000/Fluxo-de-Caixa/tree/prototipo-pwa/web](https://github.com/psrs2000/Fluxo-de-Caixa/tree/prototipo-pwa/web)**. É desse ramo que o GitHub Pages publica o site.
+Tudo fica no ramo **`main`**:
+
+- **Programa do computador:** `tabela_dinamica.py`, na raiz.
+- **Versão web:** pasta **`web/`** — **[github.com/psrs2000/Fluxo-de-Caixa/tree/main/web](https://github.com/psrs2000/Fluxo-de-Caixa/tree/main/web)**. O GitHub Pages publica o site a partir do `main`.
 - **Endereço publicado:** **https://psrs2000.github.io/Fluxo-de-Caixa/web/**
-- Na raiz do ramo `prototipo-pwa` (e também em `web/`) fica o arquivo de verificação do Google Search Console (`google….html`, seção 6). Não apague: o Google confere de tempos em tempos se ele continua lá.
+- Na raiz do repositório (e também em `web/`) fica o arquivo de verificação do Google Search Console (`google….html`, seção 6). Não apague: o Google confere de tempos em tempos se ele continua lá.
 
 ---
 
@@ -65,10 +67,10 @@ Arquivos da pasta `web/`:
 
 Qualquer pessoa pode publicar a sua própria cópia do app, de graça.
 
-1. **Copie o repositório:** no GitHub, **Fork**. Desmarque *"Copy the main branch only"*, para vir também o ramo `prototipo-pwa`.
+1. **Copie o repositório:** no GitHub, **Fork** (basta o ramo `main`).
 2. **Ligue o GitHub Pages:** no seu repositório, **Settings → Pages → Build and deployment**:
     - *Source:* **Deploy from a branch**;
-    - *Branch:* **`prototipo-pwa`**, pasta **`/ (root)`** → **Save**.
+    - *Branch:* **`main`**, pasta **`/ (root)`** → **Save**.
 3. Em 1 ou 2 minutos o app fica no ar em `https://SEU_USUARIO.github.io/SEU_REPOSITORIO/web/` (o andamento aparece na aba **Actions**). **Maiúsculas e minúsculas importam** no caminho.
 4. **Troque o que aponta para o endereço original:**
     - `web/js/gdrive.js` → `CLIENT_ID`: o ID que está no código só funciona no endereço `psrs2000.github.io`. Ponha o seu (seção 4) ou deixe vazio (`""`);
@@ -237,7 +239,7 @@ O **Google Safe Browsing** (a lista usada pelo Chrome, pelo Safari e pelo Firefo
 1. **Denúncia de alerta incorreto** (rápida, sem login): **[safebrowsing.google.com/safebrowsing/report_error](https://safebrowsing.google.com/safebrowsing/report_error/?hl=pt-BR)**, informando o endereço do app.
 2. **Google Search Console** (o caminho oficial):
     1. Em **[search.google.com/search-console](https://search.google.com/search-console)** → *Adicionar propriedade* → **Prefixo do URL** → `https://SEU_USUARIO.github.io/SEU_REPOSITORIO/`.
-    2. Método de verificação **Arquivo HTML**: baixe o arquivo (`google….html`) e coloque-o na **raiz do ramo publicado** (`prototipo-pwa`). Ele fica em `https://SEU_USUARIO.github.io/SEU_REPOSITORIO/google….html`. Espere a publicação e clique em **Verificar**.
+    2. Método de verificação **Arquivo HTML**: baixe o arquivo (`google….html`) e coloque-o na **raiz do ramo publicado** (`main`). Ele fica em `https://SEU_USUARIO.github.io/SEU_REPOSITORIO/google….html`. Espere a publicação e clique em **Verificar**.
     3. **Segurança e ações manuais → Problemas de segurança**: aparece o problema (ex.: *Páginas enganosas*). Clique em **Solicitar revisão**, marque *"Todos os problemas foram corrigidos"*, explique e **Enviar solicitação**. A mensagem *"Análise solicitada"* aparece rapidamente; a página pode continuar mostrando o botão. Não envie de novo: o resultado chega por e-mail e pelo sininho do Search Console, em geral em alguns dias.
 
 Texto que pode ser usado na explicação:
@@ -365,7 +367,7 @@ O service worker guarda os arquivos do app no cache. Para os aparelhos receberem
 
 1. Em `web/sw.js`, mude **`VERSAO`** (ex.: `"fluxo-web-0.7.1"` → `"fluxo-web-0.7.2"`). Se criou um arquivo novo, inclua-o na lista **`ARQUIVOS`**.
 2. Em `web/js/config.js`, mude **`VERSAO_APP`** (é o número que aparece em Configurações).
-3. Grave no ramo publicado (`prototipo-pwa`). O GitHub Pages publica em 1 ou 2 minutos.
+3. Grave no ramo publicado (`main`). O GitHub Pages publica em 1 ou 2 minutos.
 
 Ao abrir, o app instalado percebe a versão nova e mostra *"Nova versão do app disponível"*, com o botão **Atualizar**. Os dados não são afetados.
 
