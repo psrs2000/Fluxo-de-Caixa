@@ -5,6 +5,7 @@ import * as db from "./db.js";
 import { parseData, esc } from "./util.js";
 import { toast, registrarCopia } from "./ui.js";
 import { ativo as nuvemAtiva, nomeNuvem } from "./nuvem.js";
+import { limpar as limparDesfazer } from "./desfazer.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -228,6 +229,7 @@ async function importarPlanilha(input) {
       : `Acrescentar ${linhas.length} lançamentos de “${arq.name}”?`;
     if (!confirm(aviso)) return;
     const n = db.importarLinhas(linhas, modo);
+    limparDesfazer();                 // depois de importar, os passos antigos não valem mais
     toast(`${n} lançamentos importados.`);
   } catch (e) {
     alert(`Erro ao importar: ${e.message}`);

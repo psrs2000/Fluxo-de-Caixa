@@ -260,6 +260,25 @@ export function restaurarVarios(regs) {
 }
 
 /**
+ * Desfaz um passo de uma vez só (js/desfazer.js): apaga os incluídos, recoloca
+ * os excluídos (id null = um id novo) e restaura os alterados.
+ */
+export function desfazerPasso({ apagar = [], recolocar = [], restaurar = [] }) {
+  emTransacao(() => {
+    for (const id of apagar) db.run("DELETE FROM registros WHERE id=?", [id]);
+    for (const x of recolocar) {
+      db.run("INSERT INTO registros (Data,Mes,Ano,Categoria,Sub_Categoria,Transacao,Descricao,Valor,id) " +
+        "VALUES (?,?,?,?,?,?,?,?,?)", [...crus(x), x.id]);
+    }
+    for (const x of restaurar) {
+      db.run("UPDATE registros SET Data=?,Mes=?,Ano=?,Categoria=?,Sub_Categoria=?,Transacao=?," +
+        "Descricao=?,Valor=? WHERE id=?", [...crus(x), x.id]);
+    }
+  });
+  mudou();
+}
+
+/**
  * Edição em lote (o "Aplicar a Selecionados" do desktop): `mudar(reg)` devolve
  * o lançamento com os campos novos; os campos não alterados ficam intactos.
  * Devolve cópias de como estavam antes.

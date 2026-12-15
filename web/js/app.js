@@ -2,6 +2,7 @@
 
 import * as db from "./db.js";
 import { iniciarDados } from "./dados.js";
+import { iniciarDesfazer } from "./desfazer.js";
 import { iniciarPivot } from "./pivot.js";
 import { iniciarDashboard } from "./dashboard.js";
 import { iniciarMedias } from "./medias.js";
@@ -39,6 +40,7 @@ async function iniciar() {
     if (!retornoLogin && renovarNaAbertura()) return;
     await db.iniciar();
     iniciarDados();
+    iniciarDesfazer();
     iniciarPivot();
     iniciarDashboard();
     iniciarMedias();
