@@ -53,7 +53,7 @@ Abra **https://psrs2000.github.io/Fluxo-de-Caixa/web/** — funciona no celular 
 
 O **manual completo do usuário** está logo abaixo neste README — e também em PDF: **[Manual_Tabela_Dinamica.pdf](Manual_Tabela_Dinamica.pdf)**.
 
-Para quem quer publicar a sua própria cópia da versão web, fazer o cadastro no Google (sincronização com o Google Drive) ou entender como tudo funciona por dentro: **[Guia técnico da versão web](GUIA_TECNICO_WEB.md)**. O código da versão web fica na pasta `web/` do ramo **[prototipo-pwa](../../tree/prototipo-pwa/web)**.
+Para quem quer publicar a sua própria cópia da versão web, fazer o cadastro no Google (sincronização com o Google Drive) ou entender como tudo funciona por dentro: **[Guia técnico da versão web](GUIA_TECNICO_WEB.md)**. O código da versão web fica na pasta **[web/](web)**.
 
 ## Licença
 
