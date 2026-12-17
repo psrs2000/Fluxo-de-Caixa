@@ -60,6 +60,7 @@ Tudo fica no ramo **`main`**:
 - **Programa do computador:** `tabela_dinamica.py`, na raiz.
 - **Versão web:** pasta **`web/`** — **[github.com/psrs2000/Fluxo-de-Caixa/tree/main/web](https://github.com/psrs2000/Fluxo-de-Caixa/tree/main/web)**. O GitHub Pages publica o site a partir do `main`.
 - **Endereço publicado:** **https://psrs2000.github.io/Fluxo-de-Caixa/web/**
+- **Endereço curto:** **https://psrs2000.github.io/Fluxo-de-Caixa/** — o `index.html` da raiz do repositório só redireciona para `web/`. O endereço oficial continua sendo o de `web/`: é ele que fica no app instalado e no cadastro do login do Google.
 - Na raiz do repositório (e também em `web/`) fica o arquivo de verificação do Google Search Console (`google….html`, seção 6). Não apague: o Google confere de tempos em tempos se ele continua lá.
 
 ---
@@ -72,7 +73,7 @@ Qualquer pessoa pode publicar a sua própria cópia do app, de graça.
 2. **Ligue o GitHub Pages:** no seu repositório, **Settings → Pages → Build and deployment**:
     - *Source:* **Deploy from a branch**;
     - *Branch:* **`main`**, pasta **`/ (root)`** → **Save**.
-3. Em 1 ou 2 minutos o app fica no ar em `https://SEU_USUARIO.github.io/SEU_REPOSITORIO/web/` (o andamento aparece na aba **Actions**). **Maiúsculas e minúsculas importam** no caminho.
+3. Em 1 ou 2 minutos o app fica no ar em `https://SEU_USUARIO.github.io/SEU_REPOSITORIO/web/` (o andamento aparece na aba **Actions**). **Maiúsculas e minúsculas importam** no caminho. O endereço curto `https://SEU_USUARIO.github.io/SEU_REPOSITORIO/` também funciona: o `index.html` da raiz manda para `web/` sem precisar mudar nada.
 4. **Troque o que aponta para o endereço original:**
     - `web/js/gdrive.js` → `CLIENT_ID`: o ID que está no código só funciona no endereço `psrs2000.github.io`. Ponha o seu (seção 4) ou deixe vazio (`""`);
     - `web/js/onedrive.js` → `CLIENT_ID`: opcional (seção 5); vazio deixa o OneDrive escondido;
