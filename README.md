@@ -2,6 +2,10 @@
 
 **Controle financeiro pessoal e de pequenos negócios — com o poder de uma Tabela Dinâmica do Excel, sem escrever uma única fórmula.**
 
+[![Abrir a versão web](https://img.shields.io/badge/Abrir_a_versão_web-no_celular_ou_no_navegador-1565C0?style=for-the-badge)](https://psrs2000.github.io/Fluxo-de-Caixa/web/)
+
+📱 **Para usar agora, sem instalar nada:** **[psrs2000.github.io/Fluxo-de-Caixa](https://psrs2000.github.io/Fluxo-de-Caixa/)** — abre direto a versão web, no celular ou em qualquer navegador.
+
 ![Licença MIT](https://img.shields.io/badge/licença-MIT-green) ![Python](https://img.shields.io/badge/Python-3.8%2B-blue) ![Plataforma](https://img.shields.io/badge/Windows-desktop-lightgrey) ![Sem servidor](https://img.shields.io/badge/dados-sem%20servidor-success)
 
 ![Tela principal do programa](manual_assets/01_aba_dados.png)
