@@ -135,11 +135,30 @@ function montarForm() {
     b.onclick = () => definirTipo(b.dataset.tipo);
   }
   $("f-cat").onchange = () => {
-    if ($("f-cat").value === NOVA) return novoCadastro("categoria");
-    opcoesSub("");
+    const cat = $("f-cat").value;
+    if (cat === NOVA) return novoCadastro("categoria");
+    // a sub-categoria escolhida fica, se a nova categoria também tiver uma com esse nome
+    const sub = $("f-sub").value;
+    opcoesSub(sub && sub !== NOVA && db.subcategorias(cat).includes(sub) ? sub : "");
+    lembrar($("f-cat"));
   };
-  $("f-sub").onchange = () => { if ($("f-sub").value === NOVA) novoCadastro("sub"); };
-  $("f-tran").onchange = () => { if ($("f-tran").value === NOVA) novoCadastro("transacao"); };
+  $("f-sub").onchange = () => {
+    if ($("f-sub").value === NOVA) return novoCadastro("sub");
+    // escolheu uma sub-categoria de outra categoria: a Categoria se ajusta sozinha.
+    // A lista não é remontada agora (as setas do teclado continuam andando nela
+    // na mesma ordem); a categoria escolhida volta a vir primeiro na próxima vez.
+    const op = $("f-sub").selectedOptions[0];
+    const cat = op ? op.dataset.cat : undefined;
+    if (cat && cat !== $("f-cat").value) {
+      opcoesCat(cat);
+      avisarAjuste($("f-cat"));
+    }
+    lembrar($("f-sub"));
+  };
+  $("f-tran").onchange = () => {
+    if ($("f-tran").value === NOVA) return novoCadastro("transacao");
+    lembrar($("f-tran"));
+  };
   f.addEventListener("submit", (ev) => {
     if (ev.submitter && ev.submitter.value === "cancelar") return;
     ev.preventDefault();
@@ -147,7 +166,7 @@ function montarForm() {
   });
   // lembra a escolha anterior, para voltar a ela se "➕ Nova…" for cancelado
   for (const s of [$("f-cat"), $("f-sub"), $("f-tran")]) {
-    s.addEventListener("focus", () => { if (s.value !== NOVA) s.dataset.anterior = s.value; });
+    s.addEventListener("focus", () => lembrar(s));
   }
   // "Enter" no valor vai para a descrição (não salva antes de conferir o resto)
   $("f-valor").addEventListener("keydown", (ev) => {
@@ -170,23 +189,81 @@ function opcoes(lista, atual, rotuloVazio) {
   ops.push([NOVA, "➕ Nova…"]);
   return ops;
 }
-function opcoesCat(atual) { preencherSelect($("f-cat"), opcoes(db.categorias(), atual, "(sem categoria)"), atual); }
-function opcoesSub(atual) {
-  const cat = $("f-cat").value;
-  preencherSelect($("f-sub"), opcoes(cat && cat !== NOVA ? db.subcategorias(cat) : [], atual, "(sem sub-categoria)"), atual);
+function opcoesCat(atual) {
+  preencherSelect($("f-cat"), opcoes(db.categorias(), atual, "(sem categoria)"), atual);
+  lembrar($("f-cat"));
 }
-function opcoesTran(atual) { preencherSelect($("f-tran"), opcoes(db.transacoes(), atual, "(sem transação)"), atual); }
+/**
+ * Sub-Categoria: todas as sub-categorias do cadastro, agrupadas por categoria
+ * (as da categoria escolhida primeiro). Escolher uma de outro grupo ajusta a
+ * Categoria (f-sub.onchange). Um nome repetido em duas categorias aparece uma
+ * vez em cada grupo; cada opção sabe a sua categoria (data-cat).
+ */
+function opcoesSub(atual) {
+  const sel = $("f-sub");
+  const cat = $("f-cat").value === NOVA ? "" : $("f-cat").value;
+  const grupos = new Map();
+  for (const { cat: c, sub } of db.todasSubcategorias()) {
+    if (!grupos.has(c)) grupos.set(c, []);
+    grupos.get(c).push(sub);
+  }
+  const ordem = [...grupos.keys()];
+  if (grupos.has(cat)) ordem.splice(ordem.indexOf(cat), 1), ordem.unshift(cat);
+
+  const op = (v, c, t = v) => `<option value="${esc(v)}" data-cat="${esc(c)}">${esc(t)}</option>`;
+  let html = `<option value="">(sem sub-categoria)</option>`;
+  // valor antigo, fora do cadastro desta categoria: aparece como está, sem mudar a Categoria
+  const antigo = atual && !(grupos.get(cat) || []).includes(atual);
+  if (antigo) html += op(atual, cat);
+  for (const c of ordem) {
+    html += `<optgroup label="${esc(c)}">${grupos.get(c).map((s) => op(s, c)).join("")}</optgroup>`;
+  }
+  html += `<option value="${NOVA}">➕ Nova…</option>`;
+  sel.innerHTML = html;
+
+  // seleciona a opção certa (nome + categoria), não só a primeira com o mesmo nome
+  sel.selectedIndex = 0;
+  if (atual) {
+    const alvo = [...sel.options].find((o) => o.value === atual && o.dataset.cat === cat);
+    if (alvo) alvo.selected = true;
+  }
+  lembrar(sel);
+}
+
+/** Destaca por um instante um campo que mudou sozinho. */
+function avisarAjuste(el) {
+  el.classList.remove("ajustado");
+  void el.offsetWidth;            // reinicia a animação
+  el.classList.add("ajustado");
+}
+function opcoesTran(atual) {
+  preencherSelect($("f-tran"), opcoes(db.transacoes(), atual, "(sem transação)"), atual);
+  lembrar($("f-tran"));
+}
+
+// Guarda a escolha atual (a posição exata: na Sub-Categoria, um nome pode
+// aparecer em mais de uma categoria), para voltar a ela se "➕ Nova…" for cancelado.
+function lembrar(sel) {
+  if (sel.value === NOVA) return;
+  sel.dataset.anterior = sel.value;
+  sel.dataset.anteriorIndice = String(sel.selectedIndex);
+}
+function voltar(sel) {
+  const i = Number(sel.dataset.anteriorIndice);
+  const o = sel.options[i];
+  if (o && o.value === sel.dataset.anterior) sel.selectedIndex = i;
+  else sel.value = sel.dataset.anterior || "";
+}
 
 function novoCadastro(tipo) {
   const nomes = { categoria: "Nova categoria:", sub: "Nova sub-categoria:", transacao: "Nova transação:" };
   const sel = { categoria: $("f-cat"), sub: $("f-sub"), transacao: $("f-tran") }[tipo];
-  const antes = sel.dataset.anterior || "";
-  const nome = (prompt(nomes[tipo]) || "").trim();
-  if (!nome) { sel.value = antes; return; }
   if (tipo === "sub" && !$("f-cat").value) {
     alert("Escolha a categoria antes de criar uma sub-categoria.");
-    sel.value = antes; return;
+    voltar(sel); return;
   }
+  const nome = (prompt(nomes[tipo]) || "").trim();
+  if (!nome) { voltar(sel); return; }
   const final = db.cadastrar(tipo === "sub" ? "subcategoria" : tipo, nome, $("f-cat").value);
   if (tipo === "categoria") { opcoesCat(final); opcoesSub(""); }
   else if (tipo === "sub") opcoesSub(final);
@@ -214,7 +291,6 @@ function abrirForm(id, base = null) {
   opcoesSub(src.Sub_Categoria || "");
   opcoesTran(src.Transacao || "");
   $("f-desc").value = reg ? reg.Descricao || "" : "";
-  for (const s of [$("f-cat"), $("f-sub"), $("f-tran")]) s.dataset.anterior = s.value;
   $("dlg-lanc").showModal();
   if (id == null) setTimeout(() => $("f-valor").focus(), 50);
 }
