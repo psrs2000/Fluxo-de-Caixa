@@ -184,6 +184,9 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
 .tipo button[data-tipo="entrada"].sel { background: #e8f5e9; border-color: var(--pos); color: var(--pos); font-weight: 600; }
 .campo { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #546e7a; }
 .campo input, .campo select { width: 100%; color: var(--texto); }
+/* Categoria ajustada sozinha ao escolher a sub-categoria: um brilho rápido */
+@keyframes ajustado { from { background: #fff3c4; border-color: #f9a825; } to { background: #fff; } }
+.campo select.ajustado { animation: ajustado 1.4s ease-out; }
 .campo.valor input { font-size: 26px; font-weight: 600; padding: 6px 10px; }
 .dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .folha footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 4px; }

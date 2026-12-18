@@ -123,6 +123,12 @@ export function subcategorias(categoria) {
     "SELECT s.nome FROM subcategorias s JOIN categorias c ON c.id = s.categoria_id " +
     "WHERE c.nome = ? ORDER BY s.nome COLLATE NOCASE", [categoria]).map((r) => r.nome);
 }
+/** Todas as sub-categorias do cadastro, com a categoria de cada uma: [{ cat, sub }]. */
+export function todasSubcategorias() {
+  return consulta(
+    "SELECT c.nome AS cat, s.nome AS sub FROM subcategorias s JOIN categorias c ON c.id = s.categoria_id " +
+    "ORDER BY c.nome COLLATE NOCASE, s.nome COLLATE NOCASE");
+}
 export function transacoes() {
   return consulta("SELECT nome FROM transacoes ORDER BY nome COLLATE NOCASE").map((r) => r.nome);
 }

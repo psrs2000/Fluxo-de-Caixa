@@ -6,7 +6,7 @@ import { lerConfig, gravarConfig, ultimaCopia } from "./ui.js";
 import { fazerCopia } from "./arquivo.js";
 import { temSenha, definirSenha, removerSenha } from "./senha.js";
 
-export const VERSAO_APP = "0.7.2";
+export const VERSAO_APP = "0.7.3";
 const PADRAO = { avisoPassado: 400, avisoFuturo: 0, lembreteDias: 7 };
 const DIA = 86400000;
 const $ = (id) => document.getElementById(id);
