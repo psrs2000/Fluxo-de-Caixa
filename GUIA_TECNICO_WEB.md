@@ -42,6 +42,7 @@ Arquivos da pasta `web/`:
 | `js/dados.js`, `pivot.js`, `dashboard.js`, `medias.js`, `categorias.js` | As abas (os cálculos seguem os do programa do computador) |
 | `js/desfazer.js` | Desfazer da aba Dados: até 20 passos, botão ↶ Desfazer e Ctrl+Z. Antes de desfazer, confere se o lançamento ainda está como ficou (se mudou depois, pela sincronização, fica como está) |
 | `js/arquivo.js`, `backup.js`, `config.js`, `senha.js` | Aba Arquivo, backup automático, Configurações e senha de acesso |
+| `js/boasvindas.js` | Tela de boas-vindas (primeira vez num aparelho sem lançamentos e sem sincronização) |
 | `js/nuvem.js` | Motor de sincronização e as telas dela (genérico, serve a todos os provedores) |
 | `js/gdrive.js`, `js/onedrive.js` | Conversa com o Google Drive e com o OneDrive (login, listar, baixar, enviar) |
 | `js/computador.js` | Conversa com o programa do computador, pelo Tailscale (pareamento, baixar, enviar) |
@@ -265,6 +266,8 @@ Texto que pode ser usado na explicação:
 | localStorage | `fluxo.gdrive` / `fluxo.onedrive` | Token e conta de cada nuvem |
 | localStorage | `fluxo.nuvem.troca` | Temporário: a conexão anterior (o `fluxo.nuvem` de antes), durante a troca para uma nuvem cujo login sai do app |
 | localStorage | `fluxo.computador` | Endereço do computador, código de pareamento e nome do computador (`fluxo.computador.endereco` guarda o último endereço, para preencher a janela depois de desconectar) |
+| localStorage | `fluxo.nuvem.inicio` | Temporário: o login começou na tela de boas-vindas (seção 7.4) |
+| localStorage | `fluxo.boasVindas` | `{"semConta": true}` depois de **Começar sem conta**: a tela de boas-vindas não aparece mais neste aparelho |
 
 ### 7.2 Uma rodada de sincronização
 
@@ -290,6 +293,12 @@ O resultado é **a versão da nuvem com as alterações deste aparelho aplicadas
 - O **mesmo campo** do **mesmo lançamento** alterado dos dois lados → **fica o deste aparelho** (e o app avisa).
 - **Categorias, sub-categorias e transações** são comparadas pelo **nome** (sem diferenciar maiúsculas). Renomear de um lado aplica o nome novo também aos lançamentos, como faz o programa do computador.
 - O registro "vazio" que o programa do computador cria (ano 1900) é ignorado.
+
+### 7.4 A tela de boas-vindas (`js/boasvindas.js`)
+
+Aparece ao abrir o app (depois da senha, se houver) quando o aparelho **não tem lançamentos**, **não tem sincronização ligada** e a pessoa não escolheu **Começar sem conta** — ou quando um login começado nela foi cancelado ou deu erro. As opções vêm de `provedoresParaInicio()` (só os provedores configurados; o primeiro é o botão principal), mais **Abrir um arquivo dados.db** e **Começar sem conta**.
+
+**Continuar com Google** (`conectarDoInicio` em `js/nuvem.js`) grava `fluxo.nuvem.inicio` e faz o mesmo "conectar" das Configurações. Na volta do login, `comecarNuvem` lê e apaga essa marca: fica na aba **Dados** (e não em Configurações) e abre o seletor com `sozinho: true` — havendo **um** `dados.db` criado pelo app, ele é usado sem esperar o toque; vários, a lista; nenhum, o botão de criar. Se a conta já estava conectada sem arquivo (a pessoa fechou o seletor), o botão abre o seletor direto, sem novo login. A tela fecha quando surgem lançamentos (`db.aoMudar`) ou a sincronização liga (evento `nuvem-ligada`, disparado por `usarArquivo` e `criarArquivo`).
 
 ---
 
@@ -367,7 +376,7 @@ Erros: `412` → junta de novo; `401` → **Código novo**; falha de rede, `502`
 
 O service worker guarda os arquivos do app no cache. Para os aparelhos receberem uma alteração:
 
-1. Em `web/sw.js`, mude **`VERSAO`** (ex.: `"fluxo-web-0.7.4"` → `"fluxo-web-0.7.5"`). Se criou um arquivo novo, inclua-o na lista **`ARQUIVOS`**.
+1. Em `web/sw.js`, mude **`VERSAO`** (ex.: `"fluxo-web-0.7.5"` → `"fluxo-web-0.7.6"`). Se criou um arquivo novo, inclua-o na lista **`ARQUIVOS`**.
 2. Em `web/js/config.js`, mude **`VERSAO_APP`** (é o número que aparece em Configurações).
 3. Grave no ramo publicado (`main`). O GitHub Pages publica em 1 ou 2 minutos.
 
