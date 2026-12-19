@@ -13,7 +13,6 @@ import threading
 import http.server
 import tempfile
 import time
-import unicodedata
 from html import escape as html_escape
 from collections import Counter
 
@@ -43,7 +42,7 @@ from PyQt5.QtWidgets import (
     QInputDialog, QDialog, QDialogButtonBox, QShortcut,
 )
 from PyQt5.QtCore import Qt, QSize, QSortFilterProxyModel, QDate, QTimer, QObject, pyqtSignal, QUrl
-from PyQt5.QtGui import QColor, QBrush, QFont, QKeySequence, QDesktopServices, QPalette
+from PyQt5.QtGui import QColor, QBrush, QFont, QKeySequence, QDesktopServices
 
 def _app_dir() -> str:
     """Retorna a pasta do .exe (quando compilado) ou do .py (em desenvolvimento)."""
@@ -919,22 +918,6 @@ def listar_subcategorias(categoria_id: int):
     return rows
 
 
-def listar_subcategorias_todas():
-    """Todas as sub-categorias do cadastro, com a categoria de cada uma:
-    [(sub, categoria)], em ordem alfabética da sub-categoria (sem ligar para
-    acentos e maiúsculas)."""
-    con = conectar()
-    rows = con.execute(
-        "SELECT s.nome, c.nome FROM subcategorias s "
-        "JOIN categorias c ON c.id = s.categoria_id").fetchall()
-    con.close()
-
-    def chave(t):
-        t = unicodedata.normalize("NFD", t or "")
-        return "".join(ch for ch in t if not unicodedata.combining(ch)).casefold()
-    return sorted(rows, key=lambda r: (chave(r[0]), chave(r[1])))
-
-
 def inserir_subcategoria(nome: str, categoria_id: int):
     con = conectar()
     try:
@@ -1477,17 +1460,9 @@ class AbaForm(QWidget):
             else:
                 form.addWidget(w, row_idx, 2, Qt.AlignLeft)
             self._campos[key] = w
-        # ao trocar a Categoria, a Sub-Categoria passa a mostrar primeiro as dela
+        # ao trocar a Categoria, a lista de Sub-Categoria deve refletir só
+        # as sub-categorias cadastradas para aquela categoria
         self._campos["Categoria"].currentTextChanged.connect(self._on_categoria_form_changed)
-        # a Sub-Categoria mostra todas as sub-categorias; escolher uma de outra
-        # categoria ajusta a Categoria sozinha
-        cb_sub = self._campos["Sub_Categoria"]
-        cb_sub.activated.connect(self._on_sub_escolhida)
-        # a caixa fica da largura das outras; a lista aberta mostra os nomes inteiros
-        cb_sub.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        cb_sub.setToolTip(
-            "Escolha a sub-categoria: se ela for de outra categoria, a Categoria se ajusta sozinha.\n"
-            "Com a lista fechada, digite as primeiras letras do nome para procurar.")
 
         # botões do formulário
         btn_row = QHBoxLayout()
@@ -1605,21 +1580,12 @@ class AbaForm(QWidget):
     def _get_text(self, key) -> str:
         w = self._campos[key]
         if isinstance(w, QComboBox):
-            if key == "Sub_Categoria":
-                # o texto da lista pode trazer a categoria ("Padaria (Alimentação)");
-                # o nome de verdade fica guardado no próprio item
-                d = w.currentData()
-                if d:
-                    return d[0].strip()
             return w.currentText().strip()
         return w.text().strip()
 
     def _set_text(self, key, val):
         w = self._campos[key]
         if isinstance(w, QComboBox):
-            if key == "Sub_Categoria":
-                self._selecionar_sub(val)
-                return
             idx = w.findText(val)
             if idx < 0 and val:
                 # valor antigo, fora do cadastro (ex.: categoria renomeada ou
@@ -1630,20 +1596,6 @@ class AbaForm(QWidget):
             w.setCurrentIndex(idx)
         else:
             w.setText(val)
-
-    def _selecionar_sub(self, sub):
-        """Seleciona a sub-categoria `sub` da Categoria atual. Se ela não está no
-        cadastro dessa categoria (lançamento antigo), entra no topo da lista,
-        como está, sem mudar a Categoria."""
-        cb = self._campos["Sub_Categoria"]
-        cat = self._campos["Categoria"].currentText()
-        idx = next((i for i in range(cb.count()) if cb.itemData(i) == (sub, cat)), -1)
-        cb.blockSignals(True)
-        if idx < 0 and sub:
-            cb.insertItem(0, sub, (sub, cat))
-            idx = 0
-        cb.setCurrentIndex(idx)
-        cb.blockSignals(False)
 
     def _clear_field(self, key):
         w = self._campos[key]
@@ -1696,86 +1648,28 @@ class AbaForm(QWidget):
         cb_tran.blockSignals(False)
 
     def _atualizar_subcats_form(self, preservar=True):
-        """Recarrega a Sub-Categoria com TODAS as sub-categorias do cadastro:
-        primeiro as da Categoria escolhida (só o nome), depois as das outras
-        categorias, com a categoria entre parênteses ("Padaria (Alimentação)").
-        Escolher uma das outras ajusta a Categoria sozinha (_on_sub_escolhida).
-        Cada item guarda (sub-categoria, categoria): um nome repetido em duas
-        categorias aparece uma vez para cada uma.
-
-        preservar=True mantém a escolha atual; False (a Categoria mudou) mantém
-        o mesmo nome se a nova categoria também o tiver, senão escolhe a
-        primeira sub-categoria dela, como antes."""
+        """Recarrega o combo de Sub-Categoria com apenas as sub-categorias
+        cadastradas para a Categoria atualmente selecionada no formulário."""
         cb_cat = self._campos["Categoria"]
         cb_sub = self._campos["Sub_Categoria"]
-        antes = cb_sub.currentData()
+        cur_sub = cb_sub.currentText() if preservar else ""
         cat_nome = cb_cat.currentText()
-        todas = listar_subcategorias_todas()
-        daqui = [(s, c) for s, c in todas if c == cat_nome]
-        outras = [(s, c) for s, c in todas if c != cat_nome]
+        subs = []
+        if cat_nome:
+            cid = id_categoria_por_nome(cat_nome)
+            if cid:
+                subs = [n for _, n in listar_subcategorias(cid)]
         cb_sub.blockSignals(True)
         cb_sub.clear()
-        for s, c in daqui:
-            cb_sub.addItem(s, (s, c))
-        if daqui and outras:
-            cb_sub.insertSeparator(cb_sub.count())
-        for s, c in outras:
-            cb_sub.addItem(f"{s} ({c})", (s, c))
-        alvo = None
-        if antes:
-            alvo = antes if preservar else (antes[0], cat_nome)
-        idx = next((i for i in range(cb_sub.count()) if alvo and cb_sub.itemData(i) == alvo), -1)
-        if idx < 0 or cb_sub.itemData(idx)[1] != cat_nome:
-            idx = 0 if daqui else -1
-        cb_sub.setCurrentIndex(idx)
+        cb_sub.addItems(subs)
+        idx = cb_sub.findText(cur_sub)
+        cb_sub.setCurrentIndex(idx if idx >= 0 else (0 if subs else -1))
         cb_sub.blockSignals(False)
-        # a lista aberta mostra o nome inteiro, mesmo com a categoria entre parênteses
-        cb_sub.view().setMinimumWidth(cb_sub.view().sizeHintForColumn(0) + 30)
 
     def _on_categoria_form_changed(self, _texto):
-        if getattr(self, "_carregando_selecao", False) or getattr(self, "_ajustando_categoria", False):
+        if getattr(self, "_carregando_selecao", False):
             return
         self._atualizar_subcats_form(preservar=False)
-
-    def _on_sub_escolhida(self, idx):
-        """O usuário escolheu uma sub-categoria (com o mouse ou o teclado). Se ela
-        é de outra categoria, a Categoria se ajusta sozinha. A lista não é
-        reorganizada agora (as setas do teclado continuam andando nela na
-        mesma ordem); ela volta a pôr a categoria escolhida primeiro na
-        próxima vez que for montada."""
-        cb_sub = self._campos["Sub_Categoria"]
-        cb_cat = self._campos["Categoria"]
-        d = cb_sub.itemData(idx)
-        if not d:
-            return
-        cat = d[1]
-        if not cat or cat == cb_cat.currentText():
-            return
-        i = cb_cat.findText(cat)
-        if i < 0:
-            return
-        self._ajustando_categoria = True
-        try:
-            cb_cat.setCurrentIndex(i)          # também marca a Categoria como alterada
-        finally:
-            self._ajustando_categoria = False
-        self._marcar_dirty("Sub_Categoria")
-        self._piscar(cb_cat)
-
-    def _piscar(self, w):
-        """Destaca por um instante (fundo amarelo) um campo que mudou sozinho.
-        Usa a paleta, e não uma folha de estilo, para não mexer na fonte."""
-        pal = QPalette(w.palette())
-        for papel in (QPalette.Button, QPalette.Base):
-            pal.setColor(papel, QColor("#ffe08a"))
-        w.setPalette(pal)
-        w._piscando = getattr(w, "_piscando", 0) + 1
-
-        def voltar():
-            w._piscando -= 1
-            if not w._piscando:
-                w.setPalette(QPalette())      # volta a herdar a paleta da janela
-        QTimer.singleShot(1200, voltar)
 
     def _atualizar_filtros_combo(self):
         anos  = ["(todos)"] + sorted(set(

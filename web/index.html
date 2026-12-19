@@ -398,7 +398,8 @@
         <label class="campo">Hora<input id="f-hora" type="time"></label>
       </div>
       <label class="campo">Categoria<select id="f-cat"></select></label>
-      <label class="campo">Sub-Categoria<select id="f-sub"></select></label>
+      <label class="campo">Sub-Categoria<select id="f-sub"></select>
+        <button type="button" id="f-sub-botao" class="seletor" hidden></button></label>
       <label class="campo">Transação<select id="f-tran"></select></label>
       <label class="campo">Descrição
         <input id="f-desc" autocomplete="off" maxlength="200" enterkeyhint="done"></label>
@@ -410,6 +411,20 @@
         <button value="salvar" class="primario">Salvar</button>
       </footer>
     </form>
+  </dialog>
+
+  <!-- ── Sub-Categoria no celular: lista do próprio app (a do celular
+       não mostra as categorias em negrito nem deixa procurar digitando) ── -->
+  <dialog id="dlg-sub">
+    <div class="folha sub-escolha">
+      <header>
+        <h2>Sub-Categoria</h2>
+        <button type="button" class="fechar" data-fechar aria-label="Fechar">✕</button>
+      </header>
+      <input id="sub-busca" type="search" placeholder="🔍 Procurar…" autocomplete="off"
+        enterkeyhint="search" aria-label="Procurar sub-categoria ou categoria">
+      <ul id="sub-lista" class="sub-lista"></ul>
+    </div>
   </dialog>
 
   <!-- ── alterar vários (o "Aplicar a Selecionados" do desktop) ────── -->
