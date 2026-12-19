@@ -623,6 +623,19 @@ Alguns pontos importantes antes de começar:
 - **O arquivo é o mesmo do programa do computador.** O `dados.db` da versão web abre no programa do computador, e o do computador abre na versão web.
 - **Funciona sem internet** depois da primeira vez — principalmente se você instalar o app (seção 12.1).
 
+**Na primeira vez** que você abre o app num aparelho (ou navegador) ainda sem lançamentos, aparece a **tela de boas-vindas**, perguntando onde guardar os dados:
+
+| Opção | O que faz |
+|---|---|
+| **☁️ Continuar com Google** | Entra na sua conta Google e liga a sincronização pelo Google Drive (seção 13). Se o seu Drive já tem o `dados.db` do app, ele é aberto **sozinho** e os lançamentos aparecem — é o jeito mais rápido de usar os mesmos dados num celular ou navegador novo. Se ainda não tem, o app oferece criar |
+| **🖥️ Conectar ao computador (Tailscale)** | Liga a sincronização direta com o programa do computador (seção 14) |
+| **📂 Abrir um arquivo dados.db** | Abre um `dados.db` que já está no aparelho — o mesmo que **Arquivo → Abrir dados.db** (seção 12.2) |
+| **Começar sem conta** | Usa o app só neste aparelho. A tela não aparece mais; para sincronizar depois, vá em **Configurações** |
+
+![A tela de boas-vindas e, ao lado, o app logo depois de “Continuar com Google”: os lançamentos do Drive já chegaram](manual_assets/21_web_boasvindas.png)
+
+> A tela de boas-vindas só aparece num aparelho **sem lançamentos e sem sincronização** — quem já usa o app não a vê. E, mesmo entrando com a conta Google, os dados continuam no **seu** Google Drive: o app não tem servidor próprio.
+
 ### 12.1 Instalando o app (ícone na tela)
 
 Instalado, ele ganha um ícone, abre como um aplicativo (sem a barra do navegador) e funciona sem internet. Não é obrigatório, mas é recomendado — principalmente no iPhone, onde o Safari pode apagar os dados de sites que ficam vários dias sem uso (o app instalado não sofre com isso).
@@ -635,7 +648,7 @@ Instalado, ele ganha um ícone, abre como um aplicativo (sem a barra do navegado
 
 > **No iPhone não existe o botão "Instalar o app"** — a Apple não deixa nenhum site oferecer esse botão. Por isso, quando o app é aberto no Safari sem estar instalado, aparece uma **faixa azul** no topo da aba Dados com o passo a passo (o botão **Depois** esconde a faixa por 7 dias; **Não mostrar mais**, de vez).
 
-> **Atenção no iPhone:** o app instalado na Tela de Início guarda os dados **separados** dos do Safari. Se você já lançou dados pelo Safari, leve-os para o app: no Safari, aba **Arquivo → Compartilhar dados.db** (ou **Baixar cópia**) e salve no app Arquivos; depois, no app instalado, **Arquivo → Abrir dados.db**. Daí em diante, use sempre pelo ícone.
+> **Atenção no iPhone:** o app instalado na Tela de Início guarda os dados **separados** dos do Safari. Se você já lançou dados pelo Safari, leve-os para o app: no Safari, aba **Arquivo → Compartilhar dados.db** (ou **Baixar cópia**) e salve no app Arquivos; depois, no app instalado, **Arquivo → Abrir dados.db**. Daí em diante, use sempre pelo ícone. Com a sincronização pelo Google Drive é ainda mais simples: no app instalado, toque em **☁️ Continuar com Google** na tela de boas-vindas e entre com a mesma conta.
 
 > **Desinstalou apagando os dados e o botão de instalar sumiu?** O navegador "esquece" que você já usou a página e só volta a oferecer a instalação depois de você usá-la por uns 30 segundos (clicando em algo). Pelo menu do navegador dá para instalar na hora.
 
@@ -747,12 +760,14 @@ O arquivo fica no **seu Google Drive**, numa pasta chamada **Fluxo de Caixa**. C
 
 Faça nesta ordem — primeiro no computador, depois no celular:
 
-1. **Leve seus dados para a versão web.** No navegador do computador, abra a versão web. Se você já tem lançamentos no programa do computador, vá em **Arquivo → 📂 Abrir dados.db** e escolha o seu `dados.db` atual (o caminho dele aparece no programa, em **Configurações → Banco de Dados**).
+1. **Leve seus dados para a versão web.** No navegador do computador, abra a versão web. Se você já tem lançamentos no programa do computador, toque em **📂 Abrir um arquivo dados.db** na tela de boas-vindas (ou, depois, em **Arquivo → 📂 Abrir dados.db**) e escolha o seu `dados.db` atual (o caminho dele aparece no programa, em **Configurações → Banco de Dados**).
 2. **Conecte e crie o arquivo na nuvem.** Ainda na versão web, vá em **Configurações → ☁️ Conectar ao Google Drive**. O Google pede para escolher a conta e autorizar o acesso. De volta ao app, a janela **Escolha o dados.db** vem vazia na primeira vez: toque em **➕ Criar o dados.db no Google Drive**. O app cria a pasta **Fluxo de Caixa** no seu Meu Drive, com o `dados.db` dentro, já com os seus lançamentos.
 3. **Aponte o programa do computador para esse arquivo.** Espere aparecer `G:\Meu Drive\Fluxo de Caixa\dados.db` (alguns segundos). No programa, vá em **Configurações → Banco de Dados → Procurar...** e escolha esse arquivo (seção 9.1). Daí em diante, o programa usa o arquivo da nuvem.
-4. **No celular:** abra a versão web → **Mais → Configurações → ☁️ Conectar ao Google Drive**, entre com a **mesma conta Google** e toque no `dados.db` que aparece na lista. Se o celular já tinha lançamentos que não estão no arquivo, o app pergunta o que fazer com eles:
+4. **No celular:** abra a versão web e, na tela de boas-vindas, toque em **☁️ Continuar com Google** e entre com a **mesma conta Google**: o app abre sozinho o `dados.db` do Drive e os lançamentos aparecem. Se o celular já tinha lançamentos (aí a tela de boas-vindas não aparece), vá em **Mais → Configurações → ☁️ Conectar ao Google Drive** e toque no `dados.db` que aparece na lista. Nesse caso, o app pergunta o que fazer com os lançamentos do celular que não estão no arquivo:
     - **Juntar:** acrescenta os lançamentos do celular ao arquivo;
     - **Ficar só com os do Google Drive:** descarta os do celular (bom se eram só testes).
+
+**Outros aparelhos e navegadores** (o computador do trabalho, um tablet, o app instalado no iPhone): é como o passo 4 — abra o endereço da versão web, toque em **☁️ Continuar com Google** e entre com a mesma conta.
 
 > **Não crie a pasta "Fluxo de Caixa" à mão, nem copie um `dados.db` para o Drive pelo Explorador de Arquivos.** O app só enxerga os arquivos que **ele mesmo** criou no seu Drive — um arquivo colocado lá de outro jeito não aparece na lista (e o app criaria outra pasta com o mesmo nome). Para levar dados que você já tem, use o passo 1.
 
@@ -860,7 +875,7 @@ A opção fica lembrada: nas próximas vezes, o programa já abre atendendo o ce
 
 ![Ligando no celular: Conectar ao computador, digitar o endereço e o código, e pronto](manual_assets/17_web_computador_ligar.png)
 
-1. Com o Tailscale ligado no celular, abra a versão web e vá em **Mais → Configurações → 🖥️ Conectar ao computador (Tailscale)**. Se o celular já sincroniza pelo Google Drive, esse botão não aparece: no mesmo quadro, toque em **🖥️ Trocar para o computador (Tailscale)** — se você cancelar, o Google Drive continua como estava.
+1. Com o Tailscale ligado no celular, abra a versão web e toque em **🖥️ Conectar ao computador (Tailscale)** — na tela de boas-vindas, se for a primeira vez nesse aparelho, ou em **Mais → Configurações**. Se o celular já sincroniza pelo Google Drive, esse botão não aparece: no mesmo quadro, toque em **🖥️ Trocar para o computador (Tailscale)** — se você cancelar, o Google Drive continua como estava.
 2. Digite o **endereço** (pode ser sem o `https://`) e o **código** que aparecem no programa e toque em **Conectar**. O app confere os dois na hora; se algo estiver errado, ele explica o quê (código errado, computador fora do alcance, programa fechado).
 3. Pronto: o app abre o `dados.db` do computador. Se o celular tinha lançamentos que não estão no computador, ele pergunta o que fazer com eles — **Juntar** ou **Ficar só com os do computador** —, como no Google Drive (seção 13.1).
 
