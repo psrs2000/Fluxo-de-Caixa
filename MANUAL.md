@@ -566,9 +566,8 @@ Alguns pontos importantes antes de começar:
 | Opção | O que faz |
 |---|---|
 | **☁️ Continuar com Google** | Entra na sua conta Google e liga a sincronização pelo Google Drive (seção 13). Se o seu Drive já tem o `dados.db` do app, ele é aberto **sozinho** e os lançamentos aparecem — é o jeito mais rápido de usar os mesmos dados num celular ou navegador novo. Se ainda não tem, o app oferece criar |
-| **🖥️ Conectar ao computador (Tailscale)** | Liga a sincronização direta com o programa do computador (seção 14) |
 | **📂 Abrir um arquivo dados.db** | Abre um `dados.db` que já está no aparelho — o mesmo que **Arquivo → Abrir dados.db** (seção 12.2) |
-| **Começar sem conta** | Usa o app só neste aparelho. A tela não aparece mais; para sincronizar depois, vá em **Configurações** |
+| **Começar sem conta** | Usa o app só neste aparelho. A tela não aparece mais; para sincronizar depois — pelo Google Drive ou com o computador, pelo Tailscale (seção 14) —, vá em **Configurações** |
 
 ![A tela de boas-vindas e, ao lado, o app logo depois de “Continuar com Google”: os lançamentos do Drive já chegaram](manual_assets/21_web_boasvindas.png)
 
@@ -731,6 +730,7 @@ Faça nesta ordem — primeiro no computador, depois no celular:
 | ☁️ **Entrar de novo** | O Google pediu para confirmar a conta. Toque em **Entrar** (na faixa amarela da aba Dados ou em Configurações) e escolha a conta |
 | ☁️ **Erro** | Algo impediu a sincronização. A explicação aparece em Configurações |
 
+- **Embaixo do nome do app**, no topo, aparece o **e-mail da conta Google** em uso — assim fica fácil saber de qual conta são os dados que você está vendo.
 - Em **Configurações** aparecem a conta, o arquivo (*Meu Drive › Fluxo de Caixa › dados.db*), a hora da última conferência e os botões **🔄 Sincronizar agora** e **📂 Trocar arquivo**.
 - **Acesso do Google:** a autorização que o Google dá ao app vale 1 hora e é renovada sozinha ao abrir o app ou voltar a ele (a tela vai ao Google e volta num instante, sem pedir nada). **Entrar de novo** só aparece quando o Google exige que você confirme a conta — por exemplo, se você saiu da conta Google naquele navegador.
 
@@ -813,7 +813,7 @@ A opção fica lembrada: nas próximas vezes, o programa já abre atendendo o ce
 
 ![Ligando no celular: Conectar ao computador, digitar o endereço e o código, e pronto](manual_assets/17_web_computador_ligar.png)
 
-1. Com o Tailscale ligado no celular, abra a versão web e toque em **🖥️ Conectar ao computador (Tailscale)** — na tela de boas-vindas, se for a primeira vez nesse aparelho, ou em **Mais → Configurações**. Se o celular já sincroniza pelo Google Drive, esse botão não aparece: no mesmo quadro, toque em **🖥️ Trocar para o computador (Tailscale)** — se você cancelar, o Google Drive continua como estava.
+1. Com o Tailscale ligado no celular, abra a versão web e vá em **Mais → Configurações → 🖥️ Conectar ao computador (Tailscale)** (se for a primeira vez nesse aparelho, toque antes em **Começar sem conta** na tela de boas-vindas). Se o celular já sincroniza pelo Google Drive, esse botão não aparece: no mesmo quadro, toque em **🖥️ Trocar para o computador (Tailscale)** — se você cancelar, o Google Drive continua como estava.
 2. Digite o **endereço** (pode ser sem o `https://`) e o **código** que aparecem no programa e toque em **Conectar**. O app confere os dois na hora; se algo estiver errado, ele explica o quê (código errado, computador fora do alcance, programa fechado).
 3. Pronto: o app abre o `dados.db` do computador. Se o celular tinha lançamentos que não estão no computador, ele pergunta o que fazer com eles — **Juntar** ou **Ficar só com os do computador** —, como no Google Drive (seção 13.1).
 
@@ -825,7 +825,7 @@ A opção fica lembrada: nas próximas vezes, o programa já abre atendendo o ce
 
 ![No dia a dia: novidade vinda do computador, computador fora do alcance e código trocado no programa](manual_assets/18_web_computador_uso.png)
 
-**No celular**, funciona como na sincronização pelo Google Drive (seção 13.2): cada alteração vai para o computador em cerca de 2 segundos, e o app confere se há novidades ao abrir, ao voltar para ele e a cada 15 segundos (aviso: *"1 lançamento novo vindo do computador"*). O indicador do topo ganha um 🖥️:
+**No celular**, funciona como na sincronização pelo Google Drive (seção 13.2): cada alteração vai para o computador em cerca de 2 segundos, e o app confere se há novidades ao abrir, ao voltar para ele e a cada 15 segundos (aviso: *"1 lançamento novo vindo do computador"*). O indicador do topo ganha um 🖥️ e, embaixo do nome do app, aparece o **nome do computador**:
 
 | Indicador | Significado |
 |---|---|

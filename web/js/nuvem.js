@@ -451,31 +451,28 @@ async function conectar(id, jaEntrou = false) {
 }
 
 // ── tela de boas-vindas (js/boasvindas.js) ─────────────────────────────
+// Só as nuvens: o computador (Tailscale) fica nas Configurações, para quem já o conhece.
 const INICIO = {
   gdrive: ["☁️ Continuar com Google",
     "Os dados ficam no seu Google Drive e aparecem em qualquer celular ou computador em que você entrar com a mesma conta."],
   onedrive: ["☁️ Continuar com Microsoft (OneDrive)",
     "Os dados ficam no seu OneDrive e aparecem em qualquer celular ou computador em que você entrar com a mesma conta."],
-  computador: ["🖥️ Conectar ao computador (Tailscale)",
-    "Para quem usa o programa do computador: este aparelho passa a usar o mesmo dados.db dele, sem nuvem."],
 };
 /** As opções da tela de boas-vindas (a primeira é a principal). */
-export const provedoresParaInicio = () => configurados().map((p, i) => ({
-  id: p.id, principal: i === 0,
-  botao: (INICIO[p.id] || [])[0] || p.botao || `☁️ Conectar ao ${p.nome}`,
-  texto: (INICIO[p.id] || [])[1] || p.descricao || "",
+export const provedoresParaInicio = () => configurados().filter((p) => INICIO[p.id]).map((p, i) => ({
+  id: p.id, principal: i === 0, botao: INICIO[p.id][0], texto: INICIO[p.id][1],
 }));
 
 /** "Continuar com Google" (ou outro): conecta e, havendo um dados.db só, abre-o sem perguntar. */
 export async function conectarDoInicio(id) {
   const novo = configurados().find((q) => q.id === id);
-  if (!novo) return;
+  if (!novo || !INICIO[id]) return;
   const p = prov();
   if (p && p.id === id && p.conectado() && !estado().arquivo) {   // já entrou antes, faltou o arquivo
     await abrirSeletor({ sozinho: true });
     return;
   }
-  if (!novo.semRedirecionar) localStorage.setItem(CHAVE_INICIO, id);   // vale para a volta do login
+  localStorage.setItem(CHAVE_INICIO, id);   // vale para a volta do login
   await conectar(id);
 }
 
@@ -609,6 +606,12 @@ function desenhar() {
     chip.className = `nv-chip ${cls}`;
     chip.title = textoStatus(p, e, tipo);
   }
+  // a conta (e-mail do Google/Microsoft; no Tailscale, o nome do computador) embaixo do nome do app
+  const c = liga ? p.conta() : null;
+  const quem = c ? (p.semRedirecionar ? c.nome : c.email || c.nome) || "" : "";
+  $("nv-quem").hidden = !quem;
+  $("nv-quem").textContent = quem;
+  $("nv-quem").title = quem ? `${maiuscula(p.contaNome)}: ${quem}` : "";
   // faixa na aba Dados quando é preciso agir
   const faixa = $("d-nuvem");
   faixa.hidden = !(liga && (tipo === "entrar" || tipo === "erro"));
@@ -619,9 +622,9 @@ function desenhar() {
   }
   if (!con) return;
 
-  const c = p.conta();
-  $("nv-conta").innerHTML = (c && (c.nome || c.email))
-    ? `${esc(maiuscula(p.nome))}: <b>${esc(c.nome || c.email)}</b>${c.nome && c.email ? ` (${esc(c.email)})` : ""}`
+  const ct = p.conta();
+  $("nv-conta").innerHTML = (ct && (ct.nome || ct.email))
+    ? `${esc(maiuscula(p.nome))}: <b>${esc(ct.nome || ct.email)}</b>${ct.nome && ct.email ? ` (${esc(ct.email)})` : ""}`
     : `Conectado ao ${esc(p.nome)}.`;
   $("nv-arquivo").innerHTML = e.arquivo
     ? `Arquivo: <b>${esc(e.arquivo.caminho)} › ${esc(e.arquivo.nome)}</b>`
