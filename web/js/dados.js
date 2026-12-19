@@ -174,6 +174,69 @@ function montarForm() {
   });
   $("f-excluir").onclick = excluirAtual;
   $("f-duplicar").onclick = duplicarAtual;
+  montarSubToque();
+}
+
+// ── Sub-Categoria no celular ──────────────────────────────────────────
+// Na tela de toque, a lista do próprio celular não mostra as categorias em
+// negrito nem deixa procurar digitando. Lá, o campo vira um botão que abre
+// uma lista do app (#dlg-sub); a escolha vai para o mesmo <select id="f-sub">
+// (escondido), que continua guardando tudo e disparando o "change".
+const TOQUE = matchMedia("(pointer: coarse)");
+
+function montarSubToque() {
+  const sel = $("f-sub"), botao = $("f-sub-botao"), dlg = $("dlg-sub");
+  const aplicar = () => { sel.hidden = TOQUE.matches; botao.hidden = !TOQUE.matches; };
+  aplicar();
+  TOQUE.addEventListener("change", aplicar);
+  botao.onclick = () => {
+    $("sub-busca").value = "";
+    desenharSubLista();
+    dlg.showModal();
+    $("sub-lista").scrollTop = 0;
+    const atual = $("sub-lista").querySelector(".atual");
+    if (atual) atual.scrollIntoView({ block: "center" });
+  };
+  $("sub-busca").oninput = desenharSubLista;
+  $("sub-lista").onclick = (ev) => {
+    const li = ev.target.closest("li[data-i]");
+    if (!li) return;
+    sel.selectedIndex = Number(li.dataset.i);
+    dlg.close();
+    sel.dispatchEvent(new Event("change"));
+  };
+}
+
+/** A lista do #dlg-sub, montada a partir do <select>: categorias em negrito,
+ *  filtrada pelo que foi digitado (no nome da sub-categoria ou da categoria). */
+function desenharSubLista() {
+  const sel = $("f-sub");
+  const termos = semAcento($("sub-busca").value).split(/\s+/).filter(Boolean);
+  const casa = (txt) => termos.every((t) => semAcento(txt).includes(t));
+  const item = (o, classe) => `<li data-i="${o.index}" class="${classe}${o.selected ? " atual" : ""}">` +
+    `${esc(o.textContent)}${o.selected ? '<span class="marca">✓</span>' : ""}</li>`;
+  let html = "", achou = 0, nova = "";
+  for (const el of sel.children) {
+    if (el.tagName === "OPTGROUP") {
+      const ops = [...el.children].filter((o) => casa(`${o.textContent} ${el.label}`));
+      if (!ops.length) continue;
+      achou += ops.length;
+      html += `<li class="grupo">${esc(el.label)}</li>` + ops.map((o) => item(o, "no-grupo")).join("");
+    } else if (el.value === NOVA) {
+      nova = item(el, "nova");
+    } else if (!termos.length || casa(el.textContent)) {
+      if (el.value) achou++;
+      html += item(el, el.value ? "" : "vazia");
+    }
+  }
+  if (termos.length && !achou) html += `<li class="nada">Nenhuma sub-categoria encontrada.</li>`;
+  $("sub-lista").innerHTML = html + nova;
+}
+
+/** O botão do celular mostra a sub-categoria escolhida no <select>. */
+function mostrarSub() {
+  const o = $("f-sub").selectedOptions[0];
+  $("f-sub-botao").textContent = o ? o.textContent : "";
 }
 
 function definirTipo(t) {
@@ -247,12 +310,14 @@ function lembrar(sel) {
   if (sel.value === NOVA) return;
   sel.dataset.anterior = sel.value;
   sel.dataset.anteriorIndice = String(sel.selectedIndex);
+  if (sel.id === "f-sub") mostrarSub();
 }
 function voltar(sel) {
   const i = Number(sel.dataset.anteriorIndice);
   const o = sel.options[i];
   if (o && o.value === sel.dataset.anterior) sel.selectedIndex = i;
   else sel.value = sel.dataset.anterior || "";
+  if (sel.id === "f-sub") mostrarSub();
 }
 
 function novoCadastro(tipo) {

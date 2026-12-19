@@ -187,6 +187,41 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
 /* Categoria ajustada sozinha ao escolher a sub-categoria: um brilho rápido */
 @keyframes ajustado { from { background: #fff3c4; border-color: #f9a825; } to { background: #fff; } }
 .campo select.ajustado { animation: ajustado 1.4s ease-out; }
+
+/* Sub-Categoria no celular: botão com cara de caixa de escolha, que abre a
+   lista do app (categorias em negrito + procurar) */
+.seletor {
+  position: relative; width: 100%; min-height: 40px; text-align: left;
+  font-size: 16px; padding: 8px 34px 8px 14px; color: var(--texto);
+  border: 1px solid #cfd8dc; border-radius: 8px; background: #fff;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.seletor::after {                  /* setinha igual à das outras listas */
+  content: ""; position: absolute; right: 6px; top: 50%; width: 4px; height: 4px;
+  border-right: 2px solid #37474f; border-bottom: 2px solid #37474f;
+  transform: translateY(-70%) rotate(45deg);
+}
+.seletor:focus-visible { outline: 2px solid var(--azul); outline-offset: -1px; }
+.sub-escolha { height: 88dvh; max-height: 88dvh; overflow: hidden; }
+#sub-busca { width: 100%; }
+.sub-lista {
+  flex: 1; min-height: 0; overflow: auto; list-style: none; margin: 0 -16px; padding: 0;
+  border-top: 1px solid #eceff1;
+}
+.sub-lista li { padding: 12px 16px; border-bottom: 1px solid #eceff1; font-size: 16px; color: var(--texto); }
+.sub-lista li[data-i] { cursor: pointer; }
+.seletor, .sub-lista li[data-i] { -webkit-tap-highlight-color: transparent; }
+.sub-lista li[data-i]:active { background: #eceff1; }
+.sub-lista li.no-grupo { padding-left: 30px; }
+.sub-lista li.grupo {
+  position: sticky; top: 0; z-index: 1; padding: 7px 16px;
+  font-weight: 700; font-size: 15px; background: #eef3f8; color: #263238;
+}
+.sub-lista li.atual { background: #e3f2fd; color: var(--azul); font-weight: 600; }
+.sub-lista .marca { float: right; }
+.sub-lista li.vazia { color: var(--suave); }
+.sub-lista li.nova { color: var(--azul); font-weight: 600; }
+.sub-lista li.nada { color: var(--suave); font-style: italic; }
 .campo.valor input { font-size: 26px; font-weight: 600; padding: 6px 10px; }
 .dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .folha footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 4px; }
