@@ -296,7 +296,7 @@ O resultado é **a versão da nuvem com as alterações deste aparelho aplicadas
 
 ### 7.4 A tela de boas-vindas (`js/boasvindas.js`)
 
-Aparece ao abrir o app (depois da senha, se houver) quando o aparelho **não tem lançamentos**, **não tem sincronização ligada** e a pessoa não escolheu **Começar sem conta** — ou quando um login começado nela foi cancelado ou deu erro. As opções vêm de `provedoresParaInicio()` (só os provedores configurados; o primeiro é o botão principal), mais **Abrir um arquivo dados.db** e **Começar sem conta**.
+Aparece ao abrir o app (depois da senha, se houver) quando o aparelho **não tem lançamentos**, **não tem sincronização ligada** e a pessoa não escolheu **Começar sem conta** — ou quando um login começado nela foi cancelado ou deu erro. As opções vêm de `provedoresParaInicio()` (só as **nuvens** configuradas — o computador/Tailscale fica de fora de propósito, nas Configurações, para não confundir quem não o conhece; a primeira é o botão principal), mais **Abrir um arquivo dados.db** e **Começar sem conta**.
 
 **Continuar com Google** (`conectarDoInicio` em `js/nuvem.js`) grava `fluxo.nuvem.inicio` e faz o mesmo "conectar" das Configurações. Na volta do login, `comecarNuvem` lê e apaga essa marca: fica na aba **Dados** (e não em Configurações) e abre o seletor com `sozinho: true` — havendo **um** `dados.db` criado pelo app, ele é usado sem esperar o toque; vários, a lista; nenhum, o botão de criar. Se a conta já estava conectada sem arquivo (a pessoa fechou o seletor), o botão abre o seletor direto, sem novo login. A tela fecha quando surgem lançamentos (`db.aoMudar`) ou a sincronização liga (evento `nuvem-ligada`, disparado por `usarArquivo` e `criarArquivo`).
 
@@ -376,7 +376,7 @@ Erros: `412` → junta de novo; `401` → **Código novo**; falha de rede, `502`
 
 O service worker guarda os arquivos do app no cache. Para os aparelhos receberem uma alteração:
 
-1. Em `web/sw.js`, mude **`VERSAO`** (ex.: `"fluxo-web-0.7.5"` → `"fluxo-web-0.7.6"`). Se criou um arquivo novo, inclua-o na lista **`ARQUIVOS`**.
+1. Em `web/sw.js`, mude **`VERSAO`** (ex.: `"fluxo-web-0.7.6"` → `"fluxo-web-0.7.7"`). Se criou um arquivo novo, inclua-o na lista **`ARQUIVOS`**.
 2. Em `web/js/config.js`, mude **`VERSAO_APP`** (é o número que aparece em Configurações).
 3. Grave no ramo publicado (`main`). O GitHub Pages publica em 1 ou 2 minutos.
 

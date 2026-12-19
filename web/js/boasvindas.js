@@ -41,7 +41,7 @@ export function mostrarBoasVindas() {
   $("bv-sem").onclick = () => {
     gravarConfig(CHAVE, { semConta: true });
     fechar();
-    toast("Os dados ficam só neste aparelho. Para sincronizar depois: Configurações.", null, 6000);
+    toast("Os dados ficam somente neste aparelho. Para sincronizar depois: Configurações.", null, 6000);
   };
   // some sozinha quando os dados chegam (arquivo aberto, sincronização ligada)
   const conferir = () => { if (!$("boas").hidden && (db.registros().length || nuvemAtiva())) fechar(); };
