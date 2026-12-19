@@ -367,9 +367,15 @@ Erros: `412` → junta de novo; `401` → **Código novo**; falha de rede, `502`
 
 O service worker guarda os arquivos do app no cache. Para os aparelhos receberem uma alteração:
 
-1. Em `web/sw.js`, mude **`VERSAO`** (ex.: `"fluxo-web-0.7.2"` → `"fluxo-web-0.7.3"`). Se criou um arquivo novo, inclua-o na lista **`ARQUIVOS`**.
+1. Em `web/sw.js`, mude **`VERSAO`** (ex.: `"fluxo-web-0.7.4"` → `"fluxo-web-0.7.5"`). Se criou um arquivo novo, inclua-o na lista **`ARQUIVOS`**.
 2. Em `web/js/config.js`, mude **`VERSAO_APP`** (é o número que aparece em Configurações).
 3. Grave no ramo publicado (`main`). O GitHub Pages publica em 1 ou 2 minutos.
+
+**Planilha modelo:** o botão *Baixar planilha modelo* (aba Arquivo) entrega o arquivo pronto `web/modelo_importacao.xlsx`, que é gerado pela função `gerar_modelo_importacao` do programa do computador. Se mudar essa função (colunas, instruções, exemplos), gere o arquivo de novo, na pasta do repositório:
+
+```bash
+python -c "import tabela_dinamica as t; t.gerar_modelo_importacao('web/modelo_importacao.xlsx')"
+```
 
 Ao abrir, o app instalado percebe a versão nova e mostra *"Nova versão do app disponível"*, com o botão **Atualizar**. Os dados não são afetados.
 

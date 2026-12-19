@@ -158,9 +158,8 @@ A aba é dividida em três partes, de cima para baixo:
 
 - **Data** — digite no formato `dd/mm/aaaa` (ex: `15/06/2026`) ou, se quiser registrar também o horário, `dd/mm/aaaa hh:mm:ss` (ex: `15/06/2026 10:30:00`). É o único campo obrigatório. Ao lado do campo há a caixa **"Hoje"**: quando marcada (padrão), o programa **preenche a data de hoje automaticamente e trava o campo**, evitando erros de digitação — ideal para lançar o dia a dia. Para registrar algo de **outra data**, basta **desmarcar** a caixa e digitar a data desejada. Se você digitar uma data muito distante de hoje (por exemplo, com o ano trocado), o programa avisa e pede confirmação antes de salvar (veja a seção 9.4).
 - **Categoria / Sub-Categoria / Transação** — listas com os nomes cadastrados na aba **Categorias** (seção 5), para você manter um padrão (evitando, por exemplo, "Alimentacao" numa linha e "Alimentação" em outra).
-    - **Pode começar pela Sub-Categoria:** a lista mostra **todas** as sub-categorias — primeiro as da Categoria escolhida, depois as das outras, com a categoria entre parênteses, por exemplo *Padaria (Alimentação)*. Ao escolher uma delas, **a Categoria se ajusta sozinha** e pisca em amarelo por um instante. Um nome que existe em duas categorias (por exemplo, *Outros*) aparece uma vez para cada uma.
+    - A lista de **Sub-Categoria** mostra só as da Categoria escolhida; ao trocar a Categoria, ela passa a mostrar as da nova.
     - Com a lista fechada, **digite as primeiras letras** do nome para ir direto a ele (por exemplo, `pad` vai para *Padaria*).
-    - Ao trocar a Categoria, a Sub-Categoria passa a mostrar primeiro as dela.
     - Um lançamento antigo cuja categoria ou sub-categoria não está mais no cadastro aparece **como está**, e o **Atualizar** não troca o que você não mexeu.
 - **Descrição** — texto livre, opcional, para você lembrar do que se tratou aquele lançamento.
 - **Valor** — o valor em reais. Lembre-se: **negativo para saídas, positivo para entradas**. Aceita tanto `350,90` quanto `350.90`.
@@ -220,7 +219,20 @@ Abaixo da tabela, uma linha de status mostra quantos registros estão sendo exib
 
 Se você já tem seus lançamentos em uma planilha Excel ou CSV (por exemplo, extrato de cartão de crédito exportado pelo banco), não precisa digitar tudo de novo: importe o arquivo de uma vez.
 
-![Aba Importar](manual_assets/03_aba_importar.png)
+![Aba Importar, com a planilha modelo preenchida na pré-visualização](manual_assets/03_aba_importar.png)
+
+### Planilha modelo
+
+Não tem uma planilha pronta, ou não sabe como montá-la? Clique em **Baixar planilha modelo…** e salve o arquivo (o programa oferece abri-lo no Excel em seguida). Ele tem duas abas:
+
+- **Lançamentos** — só com os nomes das colunas. Digite (ou cole) os seus lançamentos aqui, um por linha, e depois importe o arquivo normalmente (passo a passo abaixo).
+- **Como preencher** — as instruções e alguns exemplos. Esta aba **não** é importada.
+
+Ao preencher:
+
+- **Data** no formato `dd/mm/aaaa` (com a hora, se quiser: `dd/mm/aaaa hh:mm`);
+- **Valor** negativo para saída e positivo para entrada;
+- **Categoria, Sub-Categoria, Transação e Descrição** podem ficar em branco. Nomes que ainda não existem são cadastrados sozinhos na aba **Categorias** (seção 5).
 
 ### Passo a passo
 
@@ -234,7 +246,9 @@ Se você já tem seus lançamentos em uma planilha Excel ou CSV (por exemplo, ex
 
 ### Como o programa identifica as colunas
 
-O programa procura, no cabeçalho da sua planilha, colunas com nomes parecidos com: `Data`, `Categoria`, `Sub_Categoria`/`Sub-Categoria`, `Transação`, `Descrição` e `Valor` (não precisa ser exatamente igual — maiúsculas/minúsculas e pequenas variações de nome são reconhecidas). Se uma coluna não for encontrada, ela é importada vazia (ou zero, no caso do Valor).
+O programa procura, no cabeçalho da sua planilha, colunas com nomes parecidos com: `Data`, `Categoria`, `Sub_Categoria`/`Sub-Categoria`, `Transação`, `Descrição` e `Valor` (não precisa ser exatamente igual — maiúsculas/minúsculas e pequenas variações de nome são reconhecidas). Se uma coluna não for encontrada, ela é importada vazia (ou zero, no caso do Valor). Colunas a mais são ignoradas — por isso, um arquivo gerado pelo **Exportar** da aba Dados (que traz também `id`, `Mês` e `Ano`) também pode ser importado.
+
+**Células e linhas em branco:** uma célula vazia fica vazia no lançamento, e uma linha inteira em branco é pulada. Se a planilha não tiver nenhum lançamento (por exemplo, o modelo sem nada preenchido), o programa avisa e não importa nada — nem apaga, no modo *Sobrescrever*.
 
 **Datas:** qualquer que seja o formato da planilha (por exemplo, `2026-11-03 19:47:00`, comum em arquivos Excel), a data é gravada no padrão brasileiro `03/11/2026 19:47`, igual aos lançamentos digitados. Datas sem hora ficam só como `03/11/2026`.
 
@@ -636,6 +650,7 @@ A aba **Arquivo** (no celular, dentro de **Mais**) é a "ponte" entre os aparelh
 | Botão | O que faz |
 |---|---|
 | **📂 Abrir dados.db** | Traz uma base inteira (por exemplo, o `dados.db` do programa do computador). **Substitui** os lançamentos deste aparelho pelos do arquivo — o app pede confirmação antes |
+| **📄 Baixar planilha modelo** | Baixa a mesma planilha modelo do programa do computador (seção 4): preencha a aba *Lançamentos* e importe com o botão abaixo |
 | **📥 Escolher planilha** | Importa uma planilha Excel ou CSV, no mesmo formato da aba Importar do computador (seção 4): **Acrescentar** aos lançamentos existentes ou **Substituir tudo** |
 | **📤 Compartilhar dados.db** | Envia uma cópia da base por WhatsApp, e-mail, Drive etc. (aparece nos aparelhos que permitem) |
 | **💾 Baixar cópia (dados.db)** | Salva uma cópia da base no aparelho |
@@ -661,7 +676,9 @@ As abas **Tabela** (Tabela Dinâmica), **Dashboard**, **Médias** e **Categorias
 ### 12.4 A aba Dados no celular
 
 - **Lançar:** toque no botão **+**. Escolha **− Saída** ou **+ Entrada** e digite o valor **sem sinal** — o app aplica o sinal sozinho (saída fica negativa, entrada positiva). Data e hora já vêm com o momento atual, e Categoria, Sub-Categoria e Transação vêm como no último lançamento. Para criar uma categoria nova sem sair do formulário, escolha **➕ Nova…** na lista.
-- **Pode começar pela Sub-Categoria:** a lista mostra **todas** as sub-categorias, separadas por categoria (a categoria escolhida vem primeiro). Ao escolher uma de outra categoria, **a Categoria se ajusta sozinha** e pisca em amarelo por um instante. Um nome que existe em duas categorias (por exemplo, *Outros*) aparece em cada uma delas.
+- **Pode começar pela Sub-Categoria:** a lista mostra **todas** as sub-categorias, separadas por categoria, com o nome da categoria em **negrito** (a categoria escolhida vem primeiro). Ao escolher uma de outra categoria, **a Categoria se ajusta sozinha** e pisca em amarelo por um instante. Um nome que existe em duas categorias (por exemplo, *Outros*) aparece em cada uma delas.
+    - **No celular**, tocar no campo abre a lista numa janela do próprio app, com a caixa **🔍 Procurar** no alto: digite parte do nome da sub-categoria ou da categoria para filtrar (não precisa de acento nem de maiúscula). O **➕ Nova…** fica no fim da lista.
+    - **No computador**, com a lista fechada, digite as primeiras letras do nome para ir direto a ele.
 - **Editar, duplicar ou excluir um lançamento:** toque nele na lista. No formulário que abre ficam os botões **Excluir**, **Duplicar** e **Salvar**.
 - **Pesquisar:** a caixa **Pesquisar…** procura em todos os campos ao mesmo tempo (data, categoria, descrição, valor…), junto com os filtros de **Ano** e **Mês**. A lista vem agrupada por dia, com a soma de cada dia, e mostra 100 lançamentos por vez (**Mostrar mais** traz os seguintes).
 - **Excluir ou alterar vários de uma vez:** toque em **☑️ Selecionar** (ou toque e segure um lançamento) e marque os que quiser. **Todos** marca a lista inteira (com os filtros aplicados) e tocar no cabeçalho de um dia marca o dia inteiro. A barra de baixo mostra quantos estão marcados e a soma deles:
@@ -672,6 +689,8 @@ As abas **Tabela** (Tabela Dinâmica), **Dashboard**, **Médias** e **Categorias
     - ou, no computador, aperte **Ctrl+Z** (no Mac, **Cmd+Z**), fora dos campos de texto;
     - ou, logo depois da ação, toque em **Desfazer** no aviso do rodapé.
 - **📤 Exportar lista:** gera um Excel ou CSV só com os lançamentos da lista atual (com os filtros e a pesquisa aplicados), como o *Exportar XLSX/CSV* da aba Dados do computador.
+
+![No celular: a lista da Sub-Categoria com as categorias em negrito, a caixa Procurar e a Categoria ajustada sozinha](manual_assets/20_web_subcategoria.png)
 
 ### 12.5 Configurações na versão web
 

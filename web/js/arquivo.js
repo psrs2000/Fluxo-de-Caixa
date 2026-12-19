@@ -12,6 +12,7 @@ const $ = (id) => document.getElementById(id);
 export function iniciarArquivo() {
   $("a-abrir-db").onchange = (ev) => abrirDb(ev.target);
   $("a-importar").onchange = (ev) => importarPlanilha(ev.target);
+  $("a-modelo").onclick = baixarModelo;
   $("a-compartilhar").onclick = compartilharDb;
   $("a-baixar").onclick = baixarDb;
   $("a-excel").onclick = () => exportarExcel();
@@ -216,21 +217,38 @@ async function lerPlanilha(arq) {
   return XLSX.utils.sheet_to_json(ws, { raw: true, defval: "" });
 }
 
+/** Planilha modelo pronta (gerada pelo programa do computador, com o mesmo conteúdo). */
+async function baixarModelo() {
+  try {
+    const r = await fetch("modelo_importacao.xlsx");
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    baixar(await r.blob(), "modelo_importacao.xlsx");
+    toast("Planilha modelo baixada: preencha a aba Lançamentos e importe aqui.");
+  } catch (_) {
+    alert("Não foi possível baixar a planilha modelo. Verifique a internet e tente de novo.");
+  }
+}
+
+const qtd = (n) => `${n} ${n === 1 ? "lançamento" : "lançamentos"}`;
+
+/** Linha sem nada preenchido (ex.: linha em branco no meio da planilha). */
+const linhaVazia = (l) => Object.values(l).every((v) => v == null || String(v).trim() === "");
+
 async function importarPlanilha(input) {
   const arq = input.files[0];
   input.value = "";
   if (!arq) return;
   const modo = document.querySelector('input[name="a-modo"]:checked').value;
   try {
-    const linhas = await lerPlanilha(arq);
-    if (!linhas.length) { alert("A planilha está vazia."); return; }
+    const linhas = (await lerPlanilha(arq)).filter((l) => !linhaVazia(l));
+    if (!linhas.length) { alert("A planilha não tem lançamentos para importar."); return; }
     const aviso = modo === "substituir"
       ? `ATENÇÃO: isso APAGA os ${db.registros().length} lançamentos deste aparelho${nuvemAtiva() ? ` (e do dados.db do ${nomeNuvem()}, porque a sincronização está ligada)` : ""} e importa ${linhas.length} de “${arq.name}”. Continuar?`
-      : `Acrescentar ${linhas.length} lançamentos de “${arq.name}”?`;
+      : `Acrescentar ${qtd(linhas.length)} de “${arq.name}”?`;
     if (!confirm(aviso)) return;
     const n = db.importarLinhas(linhas, modo);
     limparDesfazer();                 // depois de importar, os passos antigos não valem mais
-    toast(`${n} lançamentos importados.`);
+    toast(`${qtd(n)} ${n === 1 ? "importado" : "importados"}.`);
   } catch (e) {
     alert(`Erro ao importar: ${e.message}`);
   }
