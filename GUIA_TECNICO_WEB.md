@@ -263,7 +263,7 @@ Texto que pode ser usado na explicação:
 | IndexedDB | `nuvem-base` | A **última versão em comum** com a nuvem (a "base" da junção) |
 | IndexedDB | `nuvem-v0` | Temporário: a versão da nuvem antes de um envio em que outro aparelho gravou junto (Google Drive) |
 | localStorage | `fluxo.nuvem` | Nuvem escolhida, arquivo (id, nome, caminho), versão conhecida (`versao`/`cTag`), se há alterações pendentes, hora da última conferência, se é preciso entrar de novo |
-| localStorage | `fluxo.gdrive` / `fluxo.onedrive` | Token e conta de cada nuvem |
+| localStorage | `fluxo.gdrive` / `fluxo.onedrive` | Token e conta de cada nuvem (nome e e-mail, lidos no login; o e-mail aparece no topo, em `#nv-quem`, enquanto a sincronização está ligada) |
 | localStorage | `fluxo.nuvem.troca` | Temporário: a conexão anterior (o `fluxo.nuvem` de antes), durante a troca para uma nuvem cujo login sai do app |
 | localStorage | `fluxo.computador` | Endereço do computador, código de pareamento e nome do computador (`fluxo.computador.endereco` guarda o último endereço, para preencher a janela depois de desconectar) |
 | localStorage | `fluxo.nuvem.inicio` | Temporário: o login começou na tela de boas-vindas (seção 7.4) |

@@ -606,6 +606,12 @@ function desenhar() {
     chip.className = `nv-chip ${cls}`;
     chip.title = textoStatus(p, e, tipo);
   }
+  // a conta (e-mail do Google/Microsoft; no Tailscale, o nome do computador) embaixo do nome do app
+  const c = liga ? p.conta() : null;
+  const quem = c ? (p.semRedirecionar ? c.nome : c.email || c.nome) || "" : "";
+  $("nv-quem").hidden = !quem;
+  $("nv-quem").textContent = quem;
+  $("nv-quem").title = quem ? `${maiuscula(p.contaNome)}: ${quem}` : "";
   // faixa na aba Dados quando é preciso agir
   const faixa = $("d-nuvem");
   faixa.hidden = !(liga && (tipo === "entrar" || tipo === "erro"));
@@ -616,9 +622,9 @@ function desenhar() {
   }
   if (!con) return;
 
-  const c = p.conta();
-  $("nv-conta").innerHTML = (c && (c.nome || c.email))
-    ? `${esc(maiuscula(p.nome))}: <b>${esc(c.nome || c.email)}</b>${c.nome && c.email ? ` (${esc(c.email)})` : ""}`
+  const ct = p.conta();
+  $("nv-conta").innerHTML = (ct && (ct.nome || ct.email))
+    ? `${esc(maiuscula(p.nome))}: <b>${esc(ct.nome || ct.email)}</b>${ct.nome && ct.email ? ` (${esc(ct.email)})` : ""}`
     : `Conectado ao ${esc(p.nome)}.`;
   $("nv-arquivo").innerHTML = e.arquivo
     ? `Arquivo: <b>${esc(e.arquivo.caminho)} › ${esc(e.arquivo.nome)}</b>`

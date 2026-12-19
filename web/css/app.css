@@ -43,6 +43,9 @@ input:focus, select:focus { outline: 2px solid var(--azul); outline-offset: -1px
   padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
 }
 .topo h1 { font-size: 18px; margin: 0; font-weight: 600; }
+.topo-nome { min-width: 0; }
+/* a conta da sincronização (ex.: o e-mail do Google), embaixo do nome do app */
+.nv-quem { display: block; font-size: 12px; opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .carregando { padding: 48px 16px; text-align: center; color: var(--suave); }
 
 nav.abas {

@@ -792,6 +792,7 @@ Faça nesta ordem — primeiro no computador, depois no celular:
 | ☁️ **Entrar de novo** | O Google pediu para confirmar a conta. Toque em **Entrar** (na faixa amarela da aba Dados ou em Configurações) e escolha a conta |
 | ☁️ **Erro** | Algo impediu a sincronização. A explicação aparece em Configurações |
 
+- **Embaixo do nome do app**, no topo, aparece o **e-mail da conta Google** em uso — assim fica fácil saber de qual conta são os dados que você está vendo.
 - Em **Configurações** aparecem a conta, o arquivo (*Meu Drive › Fluxo de Caixa › dados.db*), a hora da última conferência e os botões **🔄 Sincronizar agora** e **📂 Trocar arquivo**.
 - **Acesso do Google:** a autorização que o Google dá ao app vale 1 hora e é renovada sozinha ao abrir o app ou voltar a ele (a tela vai ao Google e volta num instante, sem pedir nada). **Entrar de novo** só aparece quando o Google exige que você confirme a conta — por exemplo, se você saiu da conta Google naquele navegador.
 
@@ -886,7 +887,7 @@ A opção fica lembrada: nas próximas vezes, o programa já abre atendendo o ce
 
 ![No dia a dia: novidade vinda do computador, computador fora do alcance e código trocado no programa](manual_assets/18_web_computador_uso.png)
 
-**No celular**, funciona como na sincronização pelo Google Drive (seção 13.2): cada alteração vai para o computador em cerca de 2 segundos, e o app confere se há novidades ao abrir, ao voltar para ele e a cada 15 segundos (aviso: *"1 lançamento novo vindo do computador"*). O indicador do topo ganha um 🖥️:
+**No celular**, funciona como na sincronização pelo Google Drive (seção 13.2): cada alteração vai para o computador em cerca de 2 segundos, e o app confere se há novidades ao abrir, ao voltar para ele e a cada 15 segundos (aviso: *"1 lançamento novo vindo do computador"*). O indicador do topo ganha um 🖥️ e, embaixo do nome do app, aparece o **nome do computador**:
 
 | Indicador | Significado |
 |---|---|
