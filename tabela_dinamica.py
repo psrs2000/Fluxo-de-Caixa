@@ -1271,8 +1271,19 @@ class _ResolvedorCadastros:
         return nome
 
 
-def importar_df(df, modo: str):
-    col_map = {c.lower().strip(): c for c in df.columns}
+def _celula(v) -> str:
+    """Texto de uma célula da planilha. Célula vazia (o pandas entrega NaN
+    ou None) vira "", e não o texto "nan"."""
+    if v is None or (isinstance(v, float) and v != v):
+        return ""
+    return str(v).strip()
+
+
+def importar_df(df, modo: str) -> int:
+    """Grava os lançamentos da planilha e devolve quantos entraram. Linhas
+    em branco são puladas; planilha sem nenhum lançamento dá ValueError
+    (antes de apagar qualquer coisa no modo "sobrescrever")."""
+    col_map = {str(c).lower().strip(): c for c in df.columns}
 
     def get(*names):
         for name in names:
@@ -1285,49 +1296,121 @@ def importar_df(df, modo: str):
                 return v
         return None
 
-    if modo == "sobrescrever":
-        apagar_banco()
-
     col_data  = get("data e hora", "data")
     col_cat   = get("categoria")
     col_sub   = get("sub_categoria", "sub-categoria", "subcategoria")
     col_tran  = get("transação", "transacao", "transação")
     col_desc  = get("descrição", "descricao", "descrição")
     col_valor = get("valor")
+    cols = (col_data, col_cat, col_sub, col_tran, col_desc, col_valor)
+
+    linhas = []
+    for _, r in df.iterrows():
+        data_raw, cat_raw, sub_raw, tran_raw, desc, valor_raw = (
+            _celula(r[c]) if c is not None else "" for c in cols)
+        if not any((data_raw, cat_raw, sub_raw, tran_raw, desc, valor_raw)):
+            continue                      # linha em branco
+        try:
+            valor = _parse_valor(valor_raw) if valor_raw else 0.0
+        except ValueError:
+            valor = 0.0
+        data_val = _normalizar_data(data_raw) if data_raw else ""
+        linhas.append((data_val, cat_raw, sub_raw, tran_raw, desc, valor))
+    if not linhas:
+        raise ValueError("A planilha não tem lançamentos para importar.")
+
+    if modo == "sobrescrever":
+        apagar_banco()
 
     con = conectar()
     resolvedor = _ResolvedorCadastros(con)
-    for _, r in df.iterrows():
-        data_val = _normalizar_data(r[col_data]) if col_data else ""
+    for data_val, cat_raw, sub_raw, tran_raw, desc, valor in linhas:
         mes, ano = _mes_ano(data_val)
-        if col_valor:
-            try:
-                valor = _parse_valor(r[col_valor])
-            except ValueError:
-                valor = 0.0
-        else:
-            valor = 0.0
-
-        cat_raw  = str(r[col_cat]).strip()  if col_cat  else ""
-        sub_raw  = str(r[col_sub]).strip()  if col_sub  else ""
-        tran_raw = str(r[col_tran]).strip() if col_tran else ""
-
         cat_final, cat_id = resolvedor.categoria(cat_raw)
         sub_final = resolvedor.subcategoria(sub_raw, cat_id)
         tran_final = resolvedor.transacao(tran_raw)
-
         con.execute(
             "INSERT INTO registros (Data,Mes,Ano,Categoria,Sub_Categoria,Transacao,Descricao,Valor)"
             " VALUES (?,?,?,?,?,?,?,?)",
-            (data_val, mes, ano,
-             cat_final,
-             sub_final,
-             tran_final,
-             str(r[col_desc]) if col_desc else "",
-             valor)
+            (data_val, mes, ano, cat_final, sub_final, tran_final, desc, valor)
         )
     con.commit()
     con.close()
+    return len(linhas)
+
+
+# Planilha modelo para importação (botão "Baixar planilha modelo" da aba
+# Importar). A versão web usa uma cópia pronta, web/modelo_importacao.xlsx,
+# gerada por esta mesma função.
+MODELO_COLUNAS = ["Data", "Categoria", "Sub-Categoria", "Transação", "Descrição", "Valor"]
+MODELO_LARGURAS = [18, 16, 18, 13, 28, 13]
+MODELO_EXEMPLOS = [
+    (datetime.datetime(2026, 12, 5), "Renda", "Salário", "Pix", "Salário de dezembro", 5000.00),
+    (datetime.datetime(2026, 12, 6, 8, 15), "Alimentação", "Padaria", "Débito", "Pão e leite", -18.50),
+    (datetime.datetime(2026, 12, 8), "Casa", "Condomínio", "Boleto", "Condomínio de dezembro", -650.00),
+    (datetime.datetime(2026, 12, 10), "Transporte", "", "Crédito", "Combustível", -200.00),
+]
+MODELO_INSTRUCOES = [
+    "1. Digite (ou cole) os lançamentos na aba Lançamentos, um por linha, a partir da linha 2.",
+    "    Não mude os nomes das colunas.",
+    "2. Data: dd/mm/aaaa (ex.: 05/12/2026). Com a hora: dd/mm/aaaa hh:mm (ex.: 06/12/2026 08:15).",
+    "3. Valor: negativo para saída (ex.: -350,90) e positivo para entrada (ex.: 5000).",
+    "4. Categoria, Sub-Categoria, Transação e Descrição podem ficar em branco.",
+    "    Nomes que ainda não existem são cadastrados sozinhos.",
+    "5. Só a aba Lançamentos é importada: os exemplos abaixo não entram.",
+    "6. Para importar: no programa do computador, aba Importar; na versão web, aba Arquivo.",
+]
+
+
+def gerar_modelo_importacao(path: str):
+    """Salva a planilha modelo: aba "Lançamentos" só com o cabeçalho (é a
+    que a importação lê, por ser a primeira) e aba "Como preencher" com as
+    instruções e alguns exemplos."""
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.utils import get_column_letter
+
+    def cabecalho(ws, linha):
+        for c, h in enumerate(MODELO_COLUNAS, 1):
+            cell = ws.cell(row=linha, column=c, value=h)
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="4472C4")
+            cell.alignment = Alignment(horizontal="center")
+
+    def larguras(ws):
+        for i, w in enumerate(MODELO_LARGURAS):
+            ws.column_dimensions[get_column_letter(i + 1)].width = w
+        # impressão: paisagem, cabendo na largura da folha
+        ws.page_setup.orientation = "landscape"
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+        ws.page_setup.fitToWidth = 1
+        ws.page_setup.fitToHeight = 0
+
+    wb = openpyxl.Workbook()
+    wb.properties.creator = "Fluxo de Caixa"
+    ws = wb.active
+    ws.title = "Lançamentos"
+    cabecalho(ws, 1)
+    larguras(ws)
+    ws.freeze_panes = "A2"
+
+    ins = wb.create_sheet("Como preencher")
+    ins.cell(row=1, column=1, value="Como preencher a planilha de importação do Fluxo de Caixa").font = Font(bold=True, size=14)
+    for i, texto in enumerate(MODELO_INSTRUCOES, 3):
+        ins.cell(row=i, column=1, value=texto)
+    lin = 3 + len(MODELO_INSTRUCOES) + 1
+    ins.cell(row=lin, column=1, value="Exemplos:").font = Font(bold=True)
+    cabecalho(ins, lin + 1)
+    for r, ex in enumerate(MODELO_EXEMPLOS, lin + 2):
+        for c, val in enumerate(ex, 1):
+            cell = ins.cell(row=r, column=c, value=val if val != "" else None)
+            if c == 1:
+                cell.number_format = "dd/mm/yyyy hh:mm" if val.hour or val.minute else "dd/mm/yyyy"
+                cell.alignment = Alignment(horizontal="left")
+            elif c == 6:
+                cell.number_format = "#,##0.00"
+    larguras(ins)
+    wb.save(path)
 
 
 # ═══════════════════════════════════════════════════════════
@@ -2335,6 +2418,13 @@ class AbaImport(QWidget):
         arq_row.addWidget(btn_browse)
         form_layout.addRow(arq_lbl, arq_row)
 
+        # Planilha modelo (para quem não tem uma planilha pronta)
+        btn_modelo = QPushButton("Baixar planilha modelo…")
+        btn_modelo.setToolTip("Salva uma planilha Excel com as colunas que a importação\n"
+                              "reconhece, para você preencher e importar aqui.")
+        btn_modelo.clicked.connect(self._baixar_modelo)
+        form_layout.addRow(QLabel("Modelo:"), btn_modelo)
+
         # Separador CSV
         sep_lbl = QLabel("Separador CSV:")
         self._sep = QLineEdit(";")
@@ -2399,6 +2489,31 @@ class AbaImport(QWidget):
         lay_prev.addWidget(self._preview)
         root.addWidget(grp_prev, 1)
 
+    def _baixar_modelo(self):
+        if not OPENPYXL_OK:
+            QMessageBox.critical(self, "Erro",
+                "openpyxl não instalado.\nExecute: pip install openpyxl")
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Salvar planilha modelo", "modelo_importacao.xlsx", "Excel (*.xlsx)")
+        if not path:
+            return
+        if not path.lower().endswith(".xlsx"):
+            path += ".xlsx"
+        try:
+            gerar_modelo_importacao(path)
+        except Exception as e:            # ex.: arquivo aberto no Excel
+            QMessageBox.critical(self, "Erro",
+                f"Não foi possível salvar a planilha modelo:\n{e}")
+            return
+        if QMessageBox.question(self, "Planilha modelo salva",
+                f"Planilha modelo salva em:\n{path}\n\n"
+                "Preencha a aba Lançamentos (as instruções e alguns exemplos "
+                "estão na aba Como preencher) e depois importe aqui.\n\n"
+                "Abrir a planilha agora?",
+                QMessageBox.Yes | QMessageBox.No) == QMessageBox.Yes:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
     def _browse(self):
         path, _ = QFileDialog.getOpenFileName(
             self, "Selecionar arquivo", "",
@@ -2428,9 +2543,16 @@ class AbaImport(QWidget):
             self._preview.setColumnCount(len(df.columns))
             self._preview.setHorizontalHeaderLabels(list(df.columns))
             self._preview.setRowCount(min(20, len(df)))
+            # a coluna de data aparece como será gravada (dd/mm/aaaa)
+            nomes = [str(c).lower().strip() for c in df.columns]
+            col_data = next((j for j, n in enumerate(nomes) if n in ("data e hora", "data")),
+                            next((j for j, n in enumerate(nomes) if n.startswith("data")), None))
             for i, (_, row) in enumerate(df.head(20).iterrows()):
                 for j, v in enumerate(row):
-                    it = QTableWidgetItem(str(v))
+                    txt = _celula(v)
+                    if j == col_data and txt:
+                        txt = _normalizar_data(txt)
+                    it = QTableWidgetItem(txt)
                     self._preview.setItem(i, j, it)
             self._status.setText(f"{len(df)} linhas encontradas.")
             self._status.setStyleSheet("color:#1b5e20")
@@ -2457,14 +2579,14 @@ class AbaImport(QWidget):
         QApplication.processEvents()
         try:
             df = self._ler(path)
-            importar_df(df, modo)
+            n = importar_df(df, modo)
             # Limpa a seleção: um novo clique não reimporta o mesmo arquivo
             self._path.clear()
             self._preview.clear()
             self._preview.setRowCount(0)
             self._preview.setColumnCount(0)
             self._status.setText(
-                f"{len(df)} registros importados com sucesso "
+                f"{n} registros importados com sucesso "
                 f"({os.path.basename(path)}).")
             self._status.setStyleSheet("color:#1b5e20")
             self._aba_form.refresh()

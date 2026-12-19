@@ -219,7 +219,20 @@ Abaixo da tabela, uma linha de status mostra quantos registros estão sendo exib
 
 Se você já tem seus lançamentos em uma planilha Excel ou CSV (por exemplo, extrato de cartão de crédito exportado pelo banco), não precisa digitar tudo de novo: importe o arquivo de uma vez.
 
-![Aba Importar](manual_assets/03_aba_importar.png)
+![Aba Importar, com a planilha modelo preenchida na pré-visualização](manual_assets/03_aba_importar.png)
+
+### Planilha modelo
+
+Não tem uma planilha pronta, ou não sabe como montá-la? Clique em **Baixar planilha modelo…** e salve o arquivo (o programa oferece abri-lo no Excel em seguida). Ele tem duas abas:
+
+- **Lançamentos** — só com os nomes das colunas. Digite (ou cole) os seus lançamentos aqui, um por linha, e depois importe o arquivo normalmente (passo a passo abaixo).
+- **Como preencher** — as instruções e alguns exemplos. Esta aba **não** é importada.
+
+Ao preencher:
+
+- **Data** no formato `dd/mm/aaaa` (com a hora, se quiser: `dd/mm/aaaa hh:mm`);
+- **Valor** negativo para saída e positivo para entrada;
+- **Categoria, Sub-Categoria, Transação e Descrição** podem ficar em branco. Nomes que ainda não existem são cadastrados sozinhos na aba **Categorias** (seção 5).
 
 ### Passo a passo
 
@@ -233,7 +246,9 @@ Se você já tem seus lançamentos em uma planilha Excel ou CSV (por exemplo, ex
 
 ### Como o programa identifica as colunas
 
-O programa procura, no cabeçalho da sua planilha, colunas com nomes parecidos com: `Data`, `Categoria`, `Sub_Categoria`/`Sub-Categoria`, `Transação`, `Descrição` e `Valor` (não precisa ser exatamente igual — maiúsculas/minúsculas e pequenas variações de nome são reconhecidas). Se uma coluna não for encontrada, ela é importada vazia (ou zero, no caso do Valor).
+O programa procura, no cabeçalho da sua planilha, colunas com nomes parecidos com: `Data`, `Categoria`, `Sub_Categoria`/`Sub-Categoria`, `Transação`, `Descrição` e `Valor` (não precisa ser exatamente igual — maiúsculas/minúsculas e pequenas variações de nome são reconhecidas). Se uma coluna não for encontrada, ela é importada vazia (ou zero, no caso do Valor). Colunas a mais são ignoradas — por isso, um arquivo gerado pelo **Exportar** da aba Dados (que traz também `id`, `Mês` e `Ano`) também pode ser importado.
+
+**Células e linhas em branco:** uma célula vazia fica vazia no lançamento, e uma linha inteira em branco é pulada. Se a planilha não tiver nenhum lançamento (por exemplo, o modelo sem nada preenchido), o programa avisa e não importa nada — nem apaga, no modo *Sobrescrever*.
 
 **Datas:** qualquer que seja o formato da planilha (por exemplo, `2026-11-03 19:47:00`, comum em arquivos Excel), a data é gravada no padrão brasileiro `03/11/2026 19:47`, igual aos lançamentos digitados. Datas sem hora ficam só como `03/11/2026`.
 
@@ -635,6 +650,7 @@ A aba **Arquivo** (no celular, dentro de **Mais**) é a "ponte" entre os aparelh
 | Botão | O que faz |
 |---|---|
 | **📂 Abrir dados.db** | Traz uma base inteira (por exemplo, o `dados.db` do programa do computador). **Substitui** os lançamentos deste aparelho pelos do arquivo — o app pede confirmação antes |
+| **📄 Baixar planilha modelo** | Baixa a mesma planilha modelo do programa do computador (seção 4): preencha a aba *Lançamentos* e importe com o botão abaixo |
 | **📥 Escolher planilha** | Importa uma planilha Excel ou CSV, no mesmo formato da aba Importar do computador (seção 4): **Acrescentar** aos lançamentos existentes ou **Substituir tudo** |
 | **📤 Compartilhar dados.db** | Envia uma cópia da base por WhatsApp, e-mail, Drive etc. (aparece nos aparelhos que permitem) |
 | **💾 Baixar cópia (dados.db)** | Salva uma cópia da base no aparelho |
