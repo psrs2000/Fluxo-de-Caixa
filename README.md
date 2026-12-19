@@ -629,7 +629,7 @@ Alguns pontos importantes antes de começar:
 |---|---|
 | **☁️ Continuar com Google** | Entra na sua conta Google e liga a sincronização pelo Google Drive (seção 13). Se o seu Drive já tem o `dados.db` do app, ele é aberto **sozinho** e os lançamentos aparecem — é o jeito mais rápido de usar os mesmos dados num celular ou navegador novo. Se ainda não tem, o app oferece criar |
 | **📂 Abrir um arquivo dados.db** | Abre um `dados.db` que já está no aparelho — o mesmo que **Arquivo → Abrir dados.db** (seção 12.2) |
-| **Começar sem conta** | Usa o app só neste aparelho. A tela não aparece mais; para sincronizar depois — pelo Google Drive ou com o computador, pelo Tailscale (seção 14) —, vá em **Configurações** |
+| **📱 Começar sem conta** | Usa o app só neste aparelho. A tela não aparece mais; para sincronizar depois — pelo Google Drive ou com o computador, pelo Tailscale (seção 14) —, vá em **Configurações** |
 
 ![A tela de boas-vindas e, ao lado, o app logo depois de “Continuar com Google”: os lançamentos do Drive já chegaram](manual_assets/21_web_boasvindas.png)
 
@@ -875,7 +875,7 @@ A opção fica lembrada: nas próximas vezes, o programa já abre atendendo o ce
 
 ![Ligando no celular: Conectar ao computador, digitar o endereço e o código, e pronto](manual_assets/17_web_computador_ligar.png)
 
-1. Com o Tailscale ligado no celular, abra a versão web e vá em **Mais → Configurações → 🖥️ Conectar ao computador (Tailscale)** (se for a primeira vez nesse aparelho, toque antes em **Começar sem conta** na tela de boas-vindas). Se o celular já sincroniza pelo Google Drive, esse botão não aparece: no mesmo quadro, toque em **🖥️ Trocar para o computador (Tailscale)** — se você cancelar, o Google Drive continua como estava.
+1. Com o Tailscale ligado no celular, abra a versão web e vá em **Mais → Configurações → 🖥️ Conectar ao computador (Tailscale)** (se for a primeira vez nesse aparelho, toque antes em **📱 Começar sem conta** na tela de boas-vindas). Se o celular já sincroniza pelo Google Drive, esse botão não aparece: no mesmo quadro, toque em **🖥️ Trocar para o computador (Tailscale)** — se você cancelar, o Google Drive continua como estava.
 2. Digite o **endereço** (pode ser sem o `https://`) e o **código** que aparecem no programa e toque em **Conectar**. O app confere os dois na hora; se algo estiver errado, ele explica o quê (código errado, computador fora do alcance, programa fechado).
 3. Pronto: o app abre o `dados.db` do computador. Se o celular tinha lançamentos que não estão no computador, ele pergunta o que fazer com eles — **Juntar** ou **Ficar só com os do computador** —, como no Google Drive (seção 13.1).
 
