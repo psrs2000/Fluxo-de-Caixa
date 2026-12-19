@@ -383,6 +383,24 @@
     </form>
   </div>
 
+  <!-- ── boas-vindas (primeira vez, aparelho sem dados) ──────────── -->
+  <div id="boas" class="trava boas" hidden>
+    <div class="tr-caixa bv-caixa">
+      <img src="icons/icon-192.png" alt="" class="bv-logo" width="64" height="64">
+      <h2>Fluxo de Caixa</h2>
+      <p class="bv-intro">Seus lançamentos, em qualquer aparelho. Onde quer guardar os dados?</p>
+      <div id="bv-opcoes" class="bv-opcoes"></div>
+      <div class="bv-opcao">
+        <label class="botao">📂 Abrir um arquivo dados.db
+          <input type="file" id="bv-abrir" class="invisivel"></label>
+        <small>Já tem o arquivo do programa do computador neste aparelho? Abra-o aqui.</small>
+      </div>
+      <button type="button" id="bv-sem" class="tr-esqueci">Começar sem conta (os dados ficam só neste aparelho)</button>
+      <p class="bv-rodape">O app não tem servidor próprio: os dados ficam no seu Drive, no seu computador
+        ou neste aparelho. <a href="privacidade.html" target="_blank" rel="noopener">Política de privacidade</a></p>
+    </div>
+  </div>
+
   <!-- ── formulário de lançamento ────────────────────────────────── -->
   <dialog id="dlg-lanc">
     <form id="f-lanc" method="dialog" class="folha">

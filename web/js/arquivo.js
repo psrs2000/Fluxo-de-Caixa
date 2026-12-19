@@ -140,26 +140,29 @@ export async function fazerCopia() {
   else baixarDb();
 }
 
-async function abrirDb(input) {
+/** Abre um dados.db escolhido no aparelho. Devolve true se abriu. */
+export async function abrirDb(input) {
   const arq = input.files[0];
   input.value = "";
-  if (!arq) return;
+  if (!arq) return false;
   const bytes = await arq.arrayBuffer();
   // confere a "assinatura" do SQLite antes de perguntar qualquer coisa
   const cab = new TextDecoder("latin1").decode(new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength)));
   if (cab !== "SQLite format 3\0") {
     alert("Este arquivo não é um banco do Fluxo de Caixa (dados.db).");
-    return;
+    return false;
   }
   const n = db.registros().length;
   const nuvem = nuvemAtiva() ? `\n\nCOM A SINCRONIZAÇÃO LIGADA, isso substitui também os dados do dados.db do ${nomeNuvem()}.` : "";
-  if ((n || nuvem) && !confirm(`Isso SUBSTITUI os ${n} lançamentos deste aparelho pelos do arquivo “${arq.name}”. Continuar?${nuvem}\n\nDica: antes, use “Baixar cópia” se quiser guardar os atuais.`)) return;
+  if ((n || nuvem) && !confirm(`Isso SUBSTITUI os ${n} lançamentos deste aparelho pelos do arquivo “${arq.name}”. Continuar?${nuvem}\n\nDica: antes, use “Baixar cópia” se quiser guardar os atuais.`)) return false;
   try {
     db.abrirArquivo(bytes);
     registrarCopia();      // a base veio de um arquivo que existe fora do aparelho
     toast(`Base aberta: ${db.registros().length} lançamentos.`);
+    return true;
   } catch (e) {
     alert(e.message);
+    return false;
   }
 }
 

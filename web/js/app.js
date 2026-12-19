@@ -12,6 +12,7 @@ import { iniciarConfig } from "./config.js";
 import { iniciarSenha, pedirSenha } from "./senha.js";
 import { iniciarBackup } from "./backup.js";
 import { voltaDoLogin, renovarNaAbertura, iniciarNuvem, comecarNuvem } from "./nuvem.js";
+import { deveMostrar, mostrarBoasVindas } from "./boasvindas.js";
 import { toast, lerConfig, gravarConfig } from "./ui.js";
 
 const ABAS = ["dados", "pivot", "dash", "medias", "mais", "cat", "arquivo", "config"];
@@ -91,6 +92,7 @@ async function iniciar() {
   document.querySelector("nav.abas").hidden = false;
   mostrarAba(lerConfig("fluxo.app", { aba: "dados" }).aba);
   comecarNuvem(retornoLogin);
+  if (deveMostrar(retornoLogin)) mostrarBoasVindas();   // primeira vez neste aparelho
   registrarServiceWorker();
 }
 

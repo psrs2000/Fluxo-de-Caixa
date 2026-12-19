@@ -32,6 +32,7 @@ import { limpar as limparDesfazer } from "./desfazer.js";
 const PROVEDORES = [gdrive, onedrive, computador];
 const CHAVE = "fluxo.nuvem", OBJ_BASE = "nuvem-base", OBJ_V0 = "nuvem-v0";
 const CHAVE_TROCA = "fluxo.nuvem.troca";   // conexão anterior, durante a troca com login fora do app
+const CHAVE_INICIO = "fluxo.nuvem.inicio"; // veio da tela de boas-vindas: na volta do login, abre o dados.db sozinho
 const ESPERA_ENVIO = 1500;   // alterações seguidas vão num envio só
 const INTERVALO = 15000;     // com o app na tela, confere a nuvem a cada 15 s (uma consulta pequena)
 const $ = (id) => document.getElementById(id);
@@ -229,7 +230,8 @@ let trilha = [];          // pastas abertas: [{id, nome}], a primeira é a raiz
 let mostrados = new Map(); // id → arquivo listado
 let usarSozinho = false;   // provedor de um arquivo só: usa direto, sem esperar o toque
 
-async function abrirSeletor() {
+/** `op.sozinho`: havendo um dados.db só, usa-o sem esperar o toque (tela de boas-vindas). */
+async function abrirSeletor(op = {}) {
   const p = prov();
   if (!p) return;
   if (!p.conectado()) { await entrar("conectar"); return; }
@@ -239,7 +241,7 @@ async function abrirSeletor() {
       "Escolher outro arquivo mesmo assim? (Na próxima tela dá para juntá-las ao arquivo escolhido.)")) return;
   }
   trilha = [{ id: null, nome: p.nome }];
-  usarSozinho = !!p.umArquivo;
+  usarSozinho = !!p.umArquivo || op.sozinho === true;
   $("nv-criar").hidden = p.podeCriar === false;
   $("nv-dica").innerHTML = p.textos && p.textos.dicaSeletor ? p.textos.dicaSeletor : p.navegaPastas
     ? `Abra as pastas até achar o <b>dados.db</b> que o programa do computador usa
@@ -247,9 +249,10 @@ async function abrirSeletor() {
     : `Aqui aparecem só os arquivos criados por este app: o Google não deixa o app ver o resto do seu Drive.
        Na primeira vez, crie o <b>dados.db</b> aqui; depois, no computador, aponte o programa para ele
        (ex.: <i>G:\\Meu Drive\\Fluxo de Caixa\\dados.db</i>).`;
+  const comDados = db.registros().length ? " com os dados deste aparelho" : "";   // (aparelho vazio: só "Criar")
   $("nv-criar").textContent = p.navegaPastas
-    ? "➕ Criar um dados.db nesta pasta com os dados deste aparelho"
-    : `➕ Criar o dados.db no ${p.nome} (pasta “Fluxo de Caixa”) com os dados deste aparelho`;
+    ? `➕ Criar um dados.db nesta pasta${comDados}`
+    : `➕ Criar o dados.db no ${p.nome} (pasta “Fluxo de Caixa”)${comDados}`;
   $("dlg-nv").showModal();
   await listarPasta();
 }
@@ -350,6 +353,7 @@ async function usarArquivo(id) {
   $("dlg-nv").close();
   situacao("ok");
   registrarCopia();
+  document.dispatchEvent(new Event("nuvem-ligada"));
   toast(modo === "juntar"
     ? `Sincronização ligada. ${junto.novos} lançamento${junto.novos > 1 ? "s" : ""} deste aparelho ${junto.novos > 1 ? "foram acrescentados" : "foi acrescentado"} ao ${p.nome}.`
     : `Sincronização ligada: ${db.registros().length} lançamentos.`, null, 6000);
@@ -377,7 +381,8 @@ async function criarArquivo() {
   const pasta = trilha[trilha.length - 1];
   const n = db.registros().length;
   const onde = p.navegaPastas ? `na pasta “${pasta.nome}”` : `no seu ${p.nome} (pasta “Fluxo de Caixa”)`;
-  if (!confirm(`Criar o arquivo “dados.db” ${onde} com os ${n} lançamentos deste aparelho?`)) return;
+  if (!confirm(n ? `Criar o arquivo “dados.db” ${onde} com os ${n} lançamentos deste aparelho?`
+    : `Criar o arquivo “dados.db” ${onde}? Os lançamentos que você fizer vão ficar nele.`)) return;
   const bytes = db.exportarBytes();
   let novo;
   $("nv-criar").disabled = true;
@@ -397,6 +402,7 @@ async function criarArquivo() {
   $("dlg-nv").close();
   situacao("ok");
   registrarCopia();
+  document.dispatchEvent(new Event("nuvem-ligada"));
   toast(`Sincronização ligada: dados.db criado no ${p.nome}.`, null, 6000);
 }
 
@@ -442,6 +448,35 @@ async function conectar(id, jaEntrou = false) {
   try { await db.apagarObjeto(OBJ_V0); } catch (_) { /* ignora */ }
   if (jaEntrou) await abrirSeletor();
   else await entrar("conectar");
+}
+
+// ── tela de boas-vindas (js/boasvindas.js) ─────────────────────────────
+const INICIO = {
+  gdrive: ["☁️ Continuar com Google",
+    "Os dados ficam no seu Google Drive e aparecem em qualquer celular ou computador em que você entrar com a mesma conta."],
+  onedrive: ["☁️ Continuar com Microsoft (OneDrive)",
+    "Os dados ficam no seu OneDrive e aparecem em qualquer celular ou computador em que você entrar com a mesma conta."],
+  computador: ["🖥️ Conectar ao computador (Tailscale)",
+    "Para quem usa o programa do computador: este aparelho passa a usar o mesmo dados.db dele, sem nuvem."],
+};
+/** As opções da tela de boas-vindas (a primeira é a principal). */
+export const provedoresParaInicio = () => configurados().map((p, i) => ({
+  id: p.id, principal: i === 0,
+  botao: (INICIO[p.id] || [])[0] || p.botao || `☁️ Conectar ao ${p.nome}`,
+  texto: (INICIO[p.id] || [])[1] || p.descricao || "",
+}));
+
+/** "Continuar com Google" (ou outro): conecta e, havendo um dados.db só, abre-o sem perguntar. */
+export async function conectarDoInicio(id) {
+  const novo = configurados().find((q) => q.id === id);
+  if (!novo) return;
+  const p = prov();
+  if (p && p.id === id && p.conectado() && !estado().arquivo) {   // já entrou antes, faltou o arquivo
+    await abrirSeletor({ sozinho: true });
+    return;
+  }
+  if (!novo.semRedirecionar) localStorage.setItem(CHAVE_INICIO, id);   // vale para a volta do login
+  await conectar(id);
 }
 
 /**
@@ -651,7 +686,7 @@ export function iniciarNuvem() {
     timerEnvio = setTimeout(sincronizar, ESPERA_ENVIO);
   });
 
-  $("nv-trocar").onclick = abrirSeletor;
+  $("nv-trocar").onclick = () => abrirSeletor();
   $("nv-agora").onclick = async () => {
     if (estado().entrar || (sit.tipo === "entrar")) { await entrar("reentrar"); return; }
     const a = avisos;
@@ -684,6 +719,8 @@ export function iniciarNuvem() {
 
 /** Depois da senha: termina o que o login começou e liga os gatilhos. */
 export function comecarNuvem(retorno) {
+  const inicio = localStorage.getItem(CHAVE_INICIO);   // o login começou na tela de boas-vindas?
+  localStorage.removeItem(CHAVE_INICIO);
   if (concluirTroca(retorno)) retorno = null;   // a troca não se completou: voltou à conexão anterior
   const p = prov();
   if (retorno && p && retorno.provedor === p.id) {
@@ -696,8 +733,10 @@ export function comecarNuvem(retorno) {
     } else if (retorno.erro) {
       alert(`Não foi possível entrar na ${p.contaNome}: ${retorno.erro}`);
     } else if (!estado().arquivo) {
-      document.dispatchEvent(new CustomEvent("ir-para-aba", { detail: "config" }));
-      abrirSeletor();
+      // da tela de boas-vindas: fica na aba Dados e, havendo um dados.db só, já o abre
+      const doInicio = inicio === p.id;
+      document.dispatchEvent(new CustomEvent("ir-para-aba", { detail: doInicio ? "dados" : "config" }));
+      abrirSeletor({ sozinho: doInicio });
     }
   }
   if (!estado().entrar || (retorno && !retorno.erro)) sincronizar();

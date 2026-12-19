@@ -463,6 +463,19 @@ body.travado main, body.travado nav.abas, body.travado #toast { visibility: hidd
 .tr-caixa input { text-align: center; font-size: 18px; }
 .tr-erro { color: var(--neg); font-size: 14px; min-height: 1.2em; margin: 0; }
 .tr-esqueci { border: 0; background: none; color: var(--suave); font-size: 13px; padding: 10px; text-decoration: underline; }
+/* ── boas-vindas ── (abaixo do aviso #toast, acima das abas; as janelas ficam por cima) */
+.boas { z-index: 15; overflow-y: auto; align-items: flex-start; }   /* centra pela margem: sem cortar o topo */
+body.boas-vindas main, body.boas-vindas nav.abas { visibility: hidden; }
+.bv-caixa { max-width: 380px; gap: 10px; margin: auto 0; }
+.bv-logo { align-self: center; border-radius: 14px; }
+.bv-intro { margin: 0 0 4px; color: #455a64; font-size: 15px; }
+.bv-opcoes { display: flex; flex-direction: column; gap: 10px; }
+.bv-opcao { display: flex; flex-direction: column; gap: 4px; }
+.bv-opcao .botao { margin: 0; }
+.bv-opcao label.botao { color: #0d47a1; font-size: 16px; }   /* (o .tr-caixa label é o da senha) */
+.bv-rodape a { color: var(--azul); }
+.bv-opcao small { color: var(--suave); font-size: 12.5px; line-height: 1.35; }
+.bv-rodape { margin: 0; color: var(--suave); font-size: 12px; line-height: 1.4; }
 .senha-ativa { color: var(--pos) !important; font-weight: 700; }
 .senha-livre { color: #888 !important; }
 .bloco .campo { margin: 8px 0; }
