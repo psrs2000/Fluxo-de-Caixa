@@ -234,10 +234,10 @@ E o programa monta automaticamente uma tabela cruzada como esta:
 
 |  | 1 | 2 | 3 | 4 | 5 | 6 | **Total Geral** |
 |---|---|---|---|---|---|---|---|
-| **Alimentação** | -R$ 2.086,31 | -R$ 1.645,02 | -R$ 2.964,92 | ... | ... | ... | **-R$ 15.372,32** |
-| **Moradia** | -R$ 2.559,25 | -R$ 4.045,61 | ... | ... | ... | ... | **-R$ 23.058,29** |
-| **Renda** | R$ 23.817,17 | R$ 10.705,04 | ... | ... | ... | ... | **R$ 101.977,61** |
-| **Total Geral** | R$ 11.909,44 | -R$ 393,01 | ... | ... | ... | ... | **R$ 20.526,85** |
+| **Alimentação** | -R$ 2.159,94 | -R$ 2.141,10 | -R$ 2.186,03 | ... | ... | ... | **-R$ 11.873,83** |
+| **Moradia** | -R$ 3.269,90 | -R$ 3.263,21 | ... | ... | ... | ... | **-R$ 19.722,62** |
+| **Renda** | R$ 8.500,00 | R$ 8.500,00 | ... | ... | ... | ... | **R$ 57.700,00** |
+| **Total Geral** | R$ 493,87 | R$ 184,74 | ... | ... | ... | ... | **R$ 7.842,99** |
 
 Esse é exatamente o resultado mostrado na imagem acima.
 
@@ -282,7 +282,7 @@ Logo abaixo há um campo **Pesquisar…**: digite parte do nome (ex.: `pedágio`
 A lista mostra **só os itens que podem aparecer na tabela**:
 
 - Ela respeita os **Filtros de Relatório** (seção 6.5). Ex.: com o filtro Ano = 2026, só aparecem itens que têm lançamentos em 2026.
-- Na **Linha 2**, ela respeita também o que está marcado na **Linha 1**. Ex.: se na Linha 1 você deixou marcada só **Alimentação**, o "Mostrar itens" da Linha 2 lista só as subcategorias de Alimentação (Mercado, Restaurante, Padaria…), e não as de todas as categorias.
+- Na **Linha 2**, ela respeita também o que está marcado na **Linha 1**. Ex.: se na Linha 1 você deixou marcada só **Alimentação**, o "Mostrar itens" da Linha 2 lista só as subcategorias de Alimentação (Supermercado, Restaurante, Padaria…), e não as de todas as categorias.
 - Itens que você **escondeu** e que não aparecem com a seleção atual continuam no fim da lista, desmarcados, sob o título *"Escondidos, fora da seleção atual"*, para que você possa marcá-los de novo se quiser.
 
 Essa escolha é **salva automaticamente** e restaurada na próxima vez que você abrir o programa.
