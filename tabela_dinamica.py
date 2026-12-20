@@ -1479,7 +1479,7 @@ QTabBar::tab:selected { color: white; border-bottom: 3px solid white; }
 
 QPushButton {
     background: #f5f9ff; color: #0d47a1; border: 1px solid #90caf9;
-    border-radius: 8px; padding: 4px 12px;
+    border-radius: 8px; padding: 4px 10px;
 }
 QPushButton:hover { background: AZUL_CLARO; }
 QPushButton:pressed { background: #bbdefb; }
@@ -1499,6 +1499,8 @@ QSpinBox:disabled, QDoubleSpinBox:disabled {
 QComboBox::drop-down, QDateEdit::drop-down, QDateTimeEdit::drop-down {
     subcontrol-origin: padding; subcontrol-position: center right; width: 22px; border: 0;
 }
+QComboBox { padding-right: 2px; }
+QComboBox::drop-down { width: 18px; }
 QDateEdit, QDateTimeEdit { padding: 3px 2px 3px 5px; }
 QDateEdit::drop-down, QDateTimeEdit::drop-down { width: 16px; }
 QComboBox::down-arrow, QDateEdit::down-arrow, QDateTimeEdit::down-arrow {
@@ -1538,6 +1540,11 @@ QHeaderView::section {
     background: #eef3f8; border: 0; border-bottom: 1px solid #dfe6ec;
     border-right: 1px solid #e3e9ef; padding: 4px 6px; font-weight: 600;
 }
+QHeaderView::up-arrow, QHeaderView::down-arrow {
+    subcontrol-origin: margin; subcontrol-position: top center; width: 10px; height: 7px;
+}
+QHeaderView::up-arrow { image: url("SETA_CIMA"); }
+QHeaderView::down-arrow { image: url("SETA_BAIXO"); }
 QTableCornerButton::section { background: #eef3f8; border: 0; }
 
 QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
@@ -1589,6 +1596,20 @@ def aplicar_tema(app):
     except Exception:
         pass   # sem as setinhas desenhadas, o Qt usa as dele
     app.setStyleSheet(qss)
+
+
+def montar_janela(app):
+    """Cria a janela principal com as letras do tamanho de sempre.
+
+    Com a folha de estilo do visual ligada, o Qt deixa de passar a fonte das
+    abas (Segoe UI 10) para os campos de dentro, e eles ficam com a letra
+    menor do Windows. Por isso a janela é montada sem a folha de estilo, que
+    é ligada de novo logo em seguida."""
+    qss = app.styleSheet()
+    app.setStyleSheet("")
+    win = MainWindow()
+    app.setStyleSheet(qss)
+    return win
 
 
 def _btn(texto, cor_bg, slot, min_w=100):
@@ -5365,6 +5386,6 @@ if __name__ == "__main__":
     if not _verificar_login():
         sys.exit(0)
 
-    win = MainWindow()
+    win = montar_janela(app)
     win.show()
     sys.exit(app.exec_())
