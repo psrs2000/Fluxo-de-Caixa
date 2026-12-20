@@ -40,9 +40,11 @@ from PyQt5.QtWidgets import (
     QMenu, QWidgetAction, QDateEdit, QListWidget, QListWidgetItem,
     QScrollArea,
     QInputDialog, QDialog, QDialogButtonBox, QShortcut,
+    QStyle, QStyleOptionComboBox, QStyleOptionSpinBox,
 )
-from PyQt5.QtCore import Qt, QSize, QSortFilterProxyModel, QDate, QTimer, QObject, pyqtSignal, QUrl
-from PyQt5.QtGui import QColor, QBrush, QFont, QKeySequence, QDesktopServices
+from PyQt5.QtCore import Qt, QSize, QSortFilterProxyModel, QDate, QTimer, QObject, pyqtSignal, QUrl, QPointF
+from PyQt5.QtGui import (QColor, QBrush, QFont, QKeySequence, QDesktopServices,
+                         QPalette, QImage, QPainter, QPen)
 
 def _app_dir() -> str:
     """Retorna a pasta do .exe (quando compilado) ou do .py (em desenvolvimento)."""
@@ -1451,6 +1453,198 @@ def item_valor(v) -> QTableWidgetItem:
     it.setForeground(QBrush(cor_valor(v)))
     it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
     return it
+
+
+# ═══════════════════════════════════════════════════════════
+#  VISUAL (o mesmo da versão web: faixa azul nas abas, quadros
+#  brancos de cantos arredondados, campos e botões arredondados)
+# ═══════════════════════════════════════════════════════════
+
+_T_AZUL, _T_AZUL_CLARO, _T_TEXTO = "#1565C0", "#e3f2fd", "#263238"
+_T_SUAVE, _T_LINHA, _T_FUNDO = "#607d8b", "#eceff1", "#f3f5f8"
+
+TEMA_QSS = """
+QMainWindow, QScrollArea, QScrollArea > QWidget > QWidget { background: FUNDO; }
+QLabel { background: transparent; }
+
+QTabWidget#abas { background: AZUL; }
+QTabWidget#abas > QStackedWidget { background: FUNDO; }
+QTabWidget::pane { border: 0; background: FUNDO; }
+QTabBar { background: AZUL; }
+QTabBar::tab {
+    background: AZUL; color: rgba(255,255,255,0.78); border: 0;
+    padding: 10px 18px; margin: 0; font-weight: 600;
+}
+QTabBar::tab:hover { color: white; background: #1976D2; }
+QTabBar::tab:selected { color: white; border-bottom: 3px solid white; }
+
+QPushButton {
+    background: #f5f9ff; color: #0d47a1; border: 1px solid #90caf9;
+    border-radius: 8px; padding: 4px 10px;
+}
+QPushButton:hover { background: AZUL_CLARO; }
+QPushButton:pressed { background: #bbdefb; }
+QPushButton:disabled { color: #9e9e9e; border-color: #e0e0e0; background: #fafafa; }
+
+QLineEdit, QComboBox, QDateEdit, QDateTimeEdit, QSpinBox, QDoubleSpinBox {
+    background: white; color: TEXTO; border: 1px solid #cfd8dc;
+    border-radius: 6px; padding: 3px 6px;
+}
+QLineEdit:focus, QComboBox:focus, QDateEdit:focus, QDateTimeEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {
+    border: 1px solid AZUL;
+}
+QLineEdit:disabled, QComboBox:disabled, QDateEdit:disabled, QDateTimeEdit:disabled,
+QSpinBox:disabled, QDoubleSpinBox:disabled {
+    background: #f5f5f5; color: #9e9e9e; border-color: #e0e0e0;
+}
+QComboBox::drop-down, QDateEdit::drop-down, QDateTimeEdit::drop-down {
+    subcontrol-origin: padding; subcontrol-position: center right; width: 22px; border: 0;
+}
+QComboBox { padding-right: 2px; }
+QComboBox::drop-down { width: 18px; }
+QDateEdit, QDateTimeEdit { padding: 3px 2px 3px 5px; }
+QDateEdit::drop-down, QDateTimeEdit::drop-down { width: 16px; }
+QComboBox::down-arrow, QDateEdit::down-arrow, QDateTimeEdit::down-arrow {
+    image: url("SETA_BAIXO"); width: 10px; height: 10px;
+}
+QSpinBox, QDoubleSpinBox { padding-right: 18px; }
+QSpinBox::up-button, QDoubleSpinBox::up-button {
+    subcontrol-origin: border; subcontrol-position: top right; width: 18px; border: 0;
+}
+QSpinBox::down-button, QDoubleSpinBox::down-button {
+    subcontrol-origin: border; subcontrol-position: bottom right; width: 18px; border: 0;
+}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: url("SETA_CIMA"); width: 8px; height: 8px; }
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url("SETA_BAIXO"); width: 8px; height: 8px; }
+QComboBox QAbstractItemView {
+    background: white; border: 1px solid #cfd8dc;
+    selection-background-color: AZUL_CLARO; selection-color: TEXTO;
+}
+
+QGroupBox {
+    background: white; border: 1px solid LINHA; border-radius: 12px;
+    margin-top: 14px; padding: 8px 0px 0px 0px;
+}
+QGroupBox[title=""] { margin-top: 0px; padding-top: 4px; }
+QGroupBox::title { subcontrol-origin: margin; left: 14px; padding: 0 4px; color: AZUL; font-weight: 600; }
+
+QTableWidget, QTableView, QTreeWidget, QTreeView, QListWidget {
+    background: white; alternate-background-color: #f7f9fb; color: TEXTO;
+    border: 1px solid LINHA; border-radius: 10px; gridline-color: LINHA;
+    selection-background-color: #1976D2; selection-color: white;
+}
+QListWidget { padding: 2px; }
+QListWidget::item { padding: 3px 4px; border-radius: 4px; }
+QListWidget::item:hover { background: AZUL_CLARO; }
+QListWidget::item:selected { background: #1976D2; color: white; }
+QHeaderView::section {
+    background: #eef3f8; border: 0; border-bottom: 1px solid #dfe6ec;
+    border-right: 1px solid #e3e9ef; padding: 4px 6px; font-weight: 600;
+}
+QHeaderView::up-arrow, QHeaderView::down-arrow {
+    subcontrol-origin: margin; subcontrol-position: top center; width: 10px; height: 7px;
+}
+QHeaderView::up-arrow { image: url("SETA_CIMA"); }
+QHeaderView::down-arrow { image: url("SETA_BAIXO"); }
+QTableCornerButton::section { background: #eef3f8; border: 0; }
+
+QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
+QScrollBar::handle:vertical { background: #cfd8dc; border-radius: 4px; min-height: 30px; }
+QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
+QScrollBar::handle:horizontal { background: #cfd8dc; border-radius: 4px; min-width: 30px; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+
+QStatusBar { background: white; color: SUAVE; border-top: 1px solid LINHA; }
+QToolTip { background: #263238; color: white; border: 0; padding: 6px 8px; border-radius: 6px; }
+"""
+
+
+def _seta_png(para_cima=False) -> str:
+    """Desenha a setinha das listas (a mesma da versão web) e devolve o caminho do PNG."""
+    img = QImage(40, 40, QImage.Format_ARGB32)
+    img.fill(Qt.transparent)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(QColor("#37474f"), 5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    if para_cima:
+        p.drawPolyline(QPointF(8, 26), QPointF(20, 14), QPointF(32, 26))
+    else:
+        p.drawPolyline(QPointF(8, 14), QPointF(20, 26), QPointF(32, 14))
+    p.end()
+    caminho = os.path.join(tempfile.gettempdir(),
+                           "fluxo_seta_cima.png" if para_cima else "fluxo_seta_baixo.png")
+    img.save(caminho)
+    return caminho.replace("\\", "/")
+
+
+def aplicar_tema(app):
+    """Cores e formas da versão web em todo o programa (janelas de aviso incluídas)."""
+    pal = app.palette()
+    for papel, cor in ((QPalette.Window, _T_FUNDO), (QPalette.WindowText, _T_TEXTO),
+                       (QPalette.Base, "white"), (QPalette.AlternateBase, "#f7f9fb"),
+                       (QPalette.Text, _T_TEXTO), (QPalette.Button, "#f5f9ff"),
+                       (QPalette.ButtonText, "#37474f"), (QPalette.Highlight, "#1976D2"),
+                       (QPalette.HighlightedText, "white")):
+        pal.setColor(papel, QColor(cor))
+    app.setPalette(pal)
+    qss = TEMA_QSS
+    for nome, cor in (("AZUL_CLARO", _T_AZUL_CLARO), ("AZUL", _T_AZUL), ("TEXTO", _T_TEXTO),
+                      ("SUAVE", _T_SUAVE), ("LINHA", _T_LINHA), ("FUNDO", _T_FUNDO)):
+        qss = qss.replace(nome, cor)
+    try:   # (depois das cores: o caminho da pasta temporária não pode ser trocado)
+        qss = qss.replace("SETA_BAIXO", _seta_png()).replace("SETA_CIMA", _seta_png(True))
+    except Exception:
+        pass   # sem as setinhas desenhadas, o Qt usa as dele
+    app.setStyleSheet(qss)
+
+
+def montar_janela(app):
+    """Cria a janela principal com as letras do tamanho de sempre.
+
+    Com a folha de estilo do visual ligada, o Qt deixa de passar a fonte das
+    abas (Segoe UI 10) para os campos de dentro, e eles ficam com a letra
+    menor do Windows. Por isso a janela é montada sem a folha de estilo, que
+    é ligada de novo logo em seguida."""
+    qss = app.styleSheet()
+    app.setStyleSheet("")
+    win = MainWindow()
+    app.setStyleSheet(qss)
+    _alargar_fixos(win)
+    # algumas listas só ganham as opções quando a aba é aberta: mede de novo
+    win.centralWidget().currentChanged.connect(
+        lambda _: QTimer.singleShot(0, lambda: _alargar_fixos(win)))
+    return win
+
+
+def _alargar_fixos(janela):
+    """Botões, listas e números de largura fixa: com o espaço interno do visual
+    novo e a escala de tela do Windows (125%, 150%...), alguns textos não cabiam
+    ("Mostrar itens ▼", "Expandir Tudo", "12 – Dezembro"...). Alarga só o
+    necessário, medindo com a letra e a escala desta tela."""
+    for w in janela.findChildren((QPushButton, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit)):
+        fixa = w.maximumWidth()
+        if w.minimumWidth() != fixa or not 0 < fixa < 1000:
+            continue
+        if isinstance(w, QPushButton):
+            precisa = w.sizeHint().width()
+        else:
+            # listas e números: confere pelo espaço que sobra para o texto (a medida
+            # do Qt sai curta nas listas e, nos números, vai até o maior valor possível)
+            if isinstance(w, QComboBox):
+                opt, cc, sc = QStyleOptionComboBox(), QStyle.CC_ComboBox, QStyle.SC_ComboBoxEditField
+                textos = [w.itemText(i) for i in range(w.count())]
+            else:
+                opt, cc, sc = QStyleOptionSpinBox(), QStyle.CC_SpinBox, QStyle.SC_SpinBoxEditField
+                textos = [w.text()]
+                if hasattr(w, "textFromValue"):      # o menor valor, ex.: "-100.00 %"
+                    textos.append(w.prefix() + w.textFromValue(w.minimum()) + w.suffix())
+            w.initStyleOption(opt); opt.rect.setWidth(fixa)
+            campo = w.style().subControlRect(cc, opt, sc, w).width()
+            maior = max((w.fontMetrics().horizontalAdvance(t) for t in textos), default=0)
+            precisa = fixa + maior - campo + 4
+        if precisa > fixa:
+            w.setFixedWidth(precisa)
 
 
 def _btn(texto, cor_bg, slot, min_w=100):
@@ -3246,7 +3440,9 @@ class AbaPivot(QWidget):
             cur = cb.currentText()
             cb.blockSignals(True)
             cb.clear(); cb.addItems(vals)
-            idx = cb.findText(cur)
+            # sem escolha ainda (texto vazio), fica "(todos)": não escolhe
+            # sozinho o item em branco dos lançamentos sem categoria/sub/transação
+            idx = cb.findText(cur) if cur else -1
             if idx >= 0: cb.setCurrentIndex(idx)
             cb.blockSignals(False)
 
@@ -3269,7 +3465,7 @@ class AbaPivot(QWidget):
                                ("_f_cat", "f_cat"), ("_f_tran", "f_tran"),
                                ("_f_sub", "f_sub")]:
                 val = cfg.get(key)
-                if val is not None:
+                if val:   # vazio = o defeito antigo salvou o item em branco: fica "(todos)"
                     cb = getattr(self, attr)
                     idx = cb.findText(val)
                     if idx >= 0:
@@ -5060,6 +5256,9 @@ class MainWindow(QMainWindow):
         tabs = QTabWidget()
         tabs.setDocumentMode(True)
         tabs.setFont(QFont("Segoe UI", 10))
+        tabs.setObjectName("abas")                    # a faixa azul do visual (aplicar_tema)
+        tabs.setAttribute(Qt.WA_StyledBackground, True)
+        tabs.tabBar().setDrawBase(False)
 
         self._aba_form       = AbaForm()
         self._aba_import     = AbaImport(self._aba_form)
@@ -5217,10 +5416,11 @@ if __name__ == "__main__":
 
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
+    aplicar_tema(app)
 
     if not _verificar_login():
         sys.exit(0)
 
-    win = MainWindow()
+    win = montar_janela(app)
     win.show()
     sys.exit(app.exec_())
