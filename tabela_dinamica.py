@@ -40,6 +40,7 @@ from PyQt5.QtWidgets import (
     QMenu, QWidgetAction, QDateEdit, QListWidget, QListWidgetItem,
     QScrollArea,
     QInputDialog, QDialog, QDialogButtonBox, QShortcut,
+    QStyle, QStyleOptionComboBox, QStyleOptionSpinBox,
 )
 from PyQt5.QtCore import Qt, QSize, QSortFilterProxyModel, QDate, QTimer, QObject, pyqtSignal, QUrl, QPointF
 from PyQt5.QtGui import (QColor, QBrush, QFont, QKeySequence, QDesktopServices,
@@ -1609,7 +1610,41 @@ def montar_janela(app):
     app.setStyleSheet("")
     win = MainWindow()
     app.setStyleSheet(qss)
+    _alargar_fixos(win)
+    # algumas listas só ganham as opções quando a aba é aberta: mede de novo
+    win.centralWidget().currentChanged.connect(
+        lambda _: QTimer.singleShot(0, lambda: _alargar_fixos(win)))
     return win
+
+
+def _alargar_fixos(janela):
+    """Botões, listas e números de largura fixa: com o espaço interno do visual
+    novo e a escala de tela do Windows (125%, 150%...), alguns textos não cabiam
+    ("Mostrar itens ▼", "Expandir Tudo", "12 – Dezembro"...). Alarga só o
+    necessário, medindo com a letra e a escala desta tela."""
+    for w in janela.findChildren((QPushButton, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit)):
+        fixa = w.maximumWidth()
+        if w.minimumWidth() != fixa or not 0 < fixa < 1000:
+            continue
+        if isinstance(w, QPushButton):
+            precisa = w.sizeHint().width()
+        else:
+            # listas e números: confere pelo espaço que sobra para o texto (a medida
+            # do Qt sai curta nas listas e, nos números, vai até o maior valor possível)
+            if isinstance(w, QComboBox):
+                opt, cc, sc = QStyleOptionComboBox(), QStyle.CC_ComboBox, QStyle.SC_ComboBoxEditField
+                textos = [w.itemText(i) for i in range(w.count())]
+            else:
+                opt, cc, sc = QStyleOptionSpinBox(), QStyle.CC_SpinBox, QStyle.SC_SpinBoxEditField
+                textos = [w.text()]
+                if hasattr(w, "textFromValue"):      # o menor valor, ex.: "-100.00 %"
+                    textos.append(w.prefix() + w.textFromValue(w.minimum()) + w.suffix())
+            w.initStyleOption(opt); opt.rect.setWidth(fixa)
+            campo = w.style().subControlRect(cc, opt, sc, w).width()
+            maior = max((w.fontMetrics().horizontalAdvance(t) for t in textos), default=0)
+            precisa = fixa + maior - campo + 4
+        if precisa > fixa:
+            w.setFixedWidth(precisa)
 
 
 def _btn(texto, cor_bg, slot, min_w=100):
