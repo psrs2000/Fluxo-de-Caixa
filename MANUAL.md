@@ -223,6 +223,11 @@ Em vez de baixar o extrato e importar, o programa pode **buscar os lançamentos 
    - **Descrição:** vem do banco, com o nome de quem recebeu ou mandou o dinheiro, quando o banco informa. Dois cliques para mudar.
    - **Observação:** a categoria que o próprio banco deu (para ajudar a escolher a sua), ou o motivo de o lançamento ter vindo desmarcado.
    - **Vêm desmarcados:** o **pagamento da fatura do cartão** (as compras do cartão já entram uma a uma, e gravar o pagamento contaria o gasto duas vezes) e o que **parece já lançado** (mesmo dia e mesmo valor de um lançamento que já está no programa). Se quiser gravar mesmo assim, é só marcar.
+   - **Marcar ou desmarcar vários de uma vez:**
+     - **Marcar todos** e **Desmarcar todos**, para a lista inteira;
+     - **Shift:** clique na caixinha do primeiro e, segurando **Shift**, na do último: todos entre os dois ficam como o último clicado (marcados ou desmarcados);
+     - **Só o mês…** (aparece quando vieram lançamentos de mais de um mês): escolha o mês, e só ele fica marcado — o que parece já lançado e o pagamento da fatura continuam desmarcados;
+     - **Selecionar linhas:** clique na Data do primeiro e, com **Shift**, na do último (ou use **Ctrl** para escolher uma a uma). Depois, a barra de **espaço** inverte a marcação delas, e o **botão direito** oferece *Marcar* e *Desmarcar as linhas selecionadas*.
 3. Clique em **Gravar os marcados**. Os lançamentos entram na aba **Dados**, como se tivessem sido digitados. **Cancelar** não grava nada: os lançamentos voltam na próxima busca.
 
 ![Conferir os lançamentos do banco (dados inventados)](manual_assets/23_conferir_banco.png)
@@ -238,7 +243,7 @@ O Open Finance não traz a categoria que o app do banco mostra (nem a que vinha 
 
 Tudo o que você grava (e o que fica desmarcado por já estar lançado) ensina o programa: a cada busca, menos coisa fica em branco.
 
-> **Dica para começar:** se você já importava a planilha do banco, faça uma busca a partir de uma data que já está nela — por exemplo, três meses atrás — e marque **Mostrar de novo os que deixei de fora**. Os lançamentos que já estão no programa vêm desmarcados (nada é gravado em dobro) e ensinam ao programa as suas categorias; depois é só clicar em **Gravar os marcados**. Uma busca de um ano inteiro também funciona, mas a janela de conferência pode levar alguns segundos para abrir.
+> **Dica para começar:** se você já importava a planilha do banco, faça uma busca a partir de uma data que já está nela — por exemplo, três meses atrás — e marque **Mostrar de novo os que deixei de fora**. Os lançamentos que já estão no programa vêm desmarcados (nada é gravado em dobro) e ensinam ao programa as suas categorias. Se vierem marcados lançamentos antigos que você não quer gravar, use **Só o mês…** para deixar marcado só o mês mais recente; depois é só clicar em **Gravar os marcados**. Uma busca de um ano inteiro também funciona, mas a janela de conferência pode levar alguns segundos para abrir.
 
 #### Como os lançamentos chegam
 

@@ -48,7 +48,8 @@ from PyQt5.QtWidgets import (
     QInputDialog, QDialog, QDialogButtonBox, QShortcut, QPlainTextEdit,
     QStyle, QStyleOptionComboBox, QStyleOptionSpinBox,
 )
-from PyQt5.QtCore import Qt, QSize, QSortFilterProxyModel, QDate, QTimer, QObject, pyqtSignal, QUrl, QPointF
+from PyQt5.QtCore import (Qt, QSize, QSortFilterProxyModel, QDate, QTimer, QObject, pyqtSignal,
+                          QUrl, QPointF, QEvent)
 from PyQt5.QtGui import (QColor, QBrush, QFont, QKeySequence, QDesktopServices,
                          QPalette, QImage, QPainter, QPen)
 
@@ -3515,6 +3516,7 @@ class DialogoConferirBanco(QDialog):
         self._ids_cat = {nome: cid for cid, nome in listar_categorias()}
         self._subs = {}
         self._propagando = False
+        self._ancora, self._shift, self._em_lote = None, False, False   # marcar com Shift
         transacoes = [n for _, n in listar_transacoes()]
         lay = QVBoxLayout(self)
         n = len(linhas)
@@ -3533,21 +3535,25 @@ class DialogoConferirBanco(QDialog):
         t.setHorizontalHeaderLabels(self.COLS)
         t.verticalHeader().setVisible(False)
         t.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
+        t.setSelectionBehavior(QAbstractItemView.SelectRows)
+        t.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        t.setStyleSheet("QTableWidget::item:selected, QTableWidget::item:selected:!active "
+                        "{ background-color: #BBDEFB; color: #263238; }")
         for i, ln in enumerate(linhas):
             chk = QTableWidgetItem()
-            chk.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled)
+            chk.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             chk.setCheckState(Qt.Checked if ln["marcado"] else Qt.Unchecked)
             t.setItem(i, 0, chk)
             for j, txt in ((1, ln["Data"]), (2, ln["Banco"])):
                 it = QTableWidgetItem(txt)
-                it.setFlags(Qt.ItemIsEnabled)
+                it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
                 t.setItem(i, j, it)
             it = QTableWidgetItem(ln["Descricao"])
-            it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsEditable)
+            it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsEditable | Qt.ItemIsSelectable)
             it.setToolTip(ln["Descricao"])
             t.setItem(i, 3, it)
             it = QTableWidgetItem(fmt_valor(ln["Valor"]))
-            it.setFlags(Qt.ItemIsEnabled)
+            it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it.setForeground(QBrush(cor_valor(ln["Valor"])))
             t.setItem(i, 4, it)
@@ -3570,7 +3576,7 @@ class DialogoConferirBanco(QDialog):
             t.setCellWidget(i, 7, cb_tran)
             nota = ln["nota"] or (f"No banco: {ln['cat_banco']}" if ln["cat_banco"] else "")
             it = QTableWidgetItem(nota)
-            it.setFlags(Qt.ItemIsEnabled)
+            it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             dica = nota
             if ln.get("par"):
                 dica = ("Já existe no programa um lançamento com o mesmo dia e valor"
@@ -3592,7 +3598,11 @@ class DialogoConferirBanco(QDialog):
         tela = QApplication.primaryScreen()
         maximo = int(tela.availableGeometry().width() * 0.95) if tela else 1400
         self.resize(max(900, min(largura, maximo)), 640)
-        t.itemChanged.connect(lambda *_: self._contar())
+        t.itemChanged.connect(self._mudou_item)
+        t.viewport().installEventFilter(self)
+        t.installEventFilter(self)
+        t.setContextMenuPolicy(Qt.CustomContextMenu)
+        t.customContextMenuRequested.connect(self._menu)
         lay.addWidget(t, 1)
         baixo = QHBoxLayout()
         bt_todos = QPushButton("Marcar todos")
@@ -3602,6 +3612,17 @@ class DialogoConferirBanco(QDialog):
         self._contador = QLabel()
         baixo.addWidget(bt_todos)
         baixo.addWidget(bt_nenhum)
+        meses = sorted({(d.year, d.month) for d in (_parse_data(ln["Data"]) for ln in linhas) if d})
+        self._cb_mes = None
+        if len(meses) > 1:
+            cb = self._cb_mes = QComboBox()
+            cb.addItem("Só o mês…", None)
+            for ano, mes in meses:
+                cb.addItem(f"{NOMES_MESES[mes]}/{ano}", (ano, mes))
+            cb.setToolTip("Deixa marcado só o que é do mês escolhido. Nele, o que parece já "
+                          "lançado e o pagamento da fatura continuam desmarcados.")
+            cb.activated.connect(self._so_o_mes)
+            baixo.addWidget(cb)
         baixo.addSpacing(12)
         baixo.addWidget(self._contador, 1)
         bt_cancelar = QPushButton("Cancelar")
@@ -3610,8 +3631,10 @@ class DialogoConferirBanco(QDialog):
         self._bt_gravar = _btn("Gravar os marcados", "#4CAF50", self._gravar, 170)
         baixo.addWidget(self._bt_gravar)
         lay.addLayout(baixo)
-        obs = QLabel("O que ficar desmarcado não volta na próxima busca, a não ser que você "
-                     "marque “Mostrar de novo os que deixei de fora”, na aba Importar.")
+        obs = QLabel("Para marcar ou desmarcar vários de uma vez: clique na caixinha do primeiro "
+                     "e, segurando Shift, na do último (ou selecione as linhas e use o botão "
+                     "direito). O que ficar desmarcado não volta na próxima busca, a não ser que "
+                     "você marque “Mostrar de novo os que deixei de fora”, na aba Importar.")
         obs.setWordWrap(True)
         obs.setStyleSheet("color:#607d8b; font-size:11px;")
         lay.addWidget(obs)
@@ -3664,8 +3687,84 @@ class DialogoConferirBanco(QDialog):
         return self._tab.item(i, 0).checkState() == Qt.Checked
 
     def _marcar_todos(self, sim):
-        for i in range(self._tab.rowCount()):
-            self._tab.item(i, 0).setCheckState(Qt.Checked if sim else Qt.Unchecked)
+        self._marcar_linhas(range(self._tab.rowCount()), Qt.Checked if sim else Qt.Unchecked)
+
+    def _marcar_linhas(self, linhas, estado):
+        self._em_lote = True
+        try:
+            for k in linhas:
+                self._tab.item(k, 0).setCheckState(estado)
+        finally:
+            self._em_lote = False
+        self._contar()
+
+    def _mudou_item(self, it):
+        if self._em_lote:
+            return
+        if it.column() == 0:
+            i = it.row()
+            shift = self._shift or bool(QApplication.keyboardModifiers() & Qt.ShiftModifier)
+            self._shift = False
+            if shift and self._ancora is not None and self._ancora != i:
+                de, ate = sorted((self._ancora, i))
+                self._marcar_linhas(range(de, ate + 1), it.checkState())
+            self._ancora = i
+        self._contar()
+
+    def eventFilter(self, obj, ev):
+        tab = getattr(self, "_tab", None)
+        if tab is not None:
+            if obj is tab.viewport() and ev.type() in (QEvent.MouseButtonPress,
+                                                       QEvent.MouseButtonRelease):
+                self._shift = bool(ev.modifiers() & Qt.ShiftModifier)
+            elif obj is tab and ev.type() == QEvent.KeyPress:
+                self._shift = False
+                linhas = sorted({ix.row() for ix in tab.selectionModel().selectedRows()})
+                if ev.key() == Qt.Key_Space and len(linhas) > 1:
+                    atual = tab.item(tab.currentRow(), 0) if tab.currentRow() >= 0 else None
+                    marcar = not (atual is not None and atual.checkState() == Qt.Checked)
+                    self._marcar_linhas(linhas, Qt.Checked if marcar else Qt.Unchecked)
+                    return True
+        return super().eventFilter(obj, ev)
+
+    def _menu(self, pos):
+        tab = self._tab
+        linhas = sorted({ix.row() for ix in tab.selectionModel().selectedRows()})
+        linha = tab.rowAt(pos.y())
+        if linha >= 0 and linha not in linhas:
+            linhas = [linha]
+        if not linhas:
+            return
+        qual = "esta linha" if len(linhas) == 1 else f"as {len(linhas)} linhas selecionadas"
+        m = QMenu(self)
+        marcar = m.addAction(f"Marcar {qual}")
+        desmarcar = m.addAction(f"Desmarcar {qual}")
+        esc = m.exec_(tab.viewport().mapToGlobal(pos))
+        if esc is marcar:
+            self._marcar_linhas(linhas, Qt.Checked)
+        elif esc is desmarcar:
+            self._marcar_linhas(linhas, Qt.Unchecked)
+
+    def _so_o_mes(self, idx):
+        alvo = self._cb_mes.itemData(idx)
+        self._cb_mes.setCurrentIndex(0)
+        if not alvo:
+            return
+        alvo, primeira = tuple(alvo), None
+        self._em_lote = True
+        try:
+            for i, ln in enumerate(self._linhas):
+                d = _parse_data(ln["Data"])
+                dentro = bool(d) and (d.year, d.month) == alvo
+                if dentro and primeira is None:
+                    primeira = i
+                self._tab.item(i, 0).setCheckState(
+                    Qt.Checked if dentro and ln["marcado"] else Qt.Unchecked)
+        finally:
+            self._em_lote = False
+        self._contar()
+        if primeira is not None:
+            self._tab.scrollToItem(self._tab.item(primeira, 1), QAbstractItemView.PositionAtTop)
 
     def _contar(self):
         marcados = [i for i in range(self._tab.rowCount()) if self._marcado(i)]
