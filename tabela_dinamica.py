@@ -1979,6 +1979,9 @@ def preparar_conferencia(linhas, estado, incluir_ignorados=False):
     aprendido = estado.get("aprendido") or {}
     aprendido_cat = estado.get("aprendido_cat") or {}
     aprendido_tran = estado.get("aprendido_tran") or {}
+    fatura_sim = estado.get("fatura_sim") or {}     # o que a pessoa disse que é (ou não é) fatura
+    fatura_nao = estado.get("fatura_nao") or {}
+    tirar_fatura = estado.get("tirar_fatura", True)
     con = conectar()
     try:
         por_desc = _mapa_descricoes(con)
@@ -2042,17 +2045,24 @@ def preparar_conferencia(linhas, estado, incluir_ignorados=False):
             tran = (aprendido_tran.get(nb) or viu_tran.get(nb)
                     or cadastradas.get(nb, ln["tran_banco"]))
         ln["Categoria"], ln["Sub_Categoria"], ln["Transacao"] = cat, sub, tran
-        marcado, nota = True, ""
-        if ln["fatura"]:
-            marcado, nota = False, "Pagamento da fatura do cartão"
-        if ln["par"]:
-            marcado = False
-            quem = " ".join(ln["ja_lancado"].split())
-            nota = (f"Parece já lançado: {quem}" if quem else "Parece já lançado") + \
-                (f"; {nota}" if nota else "")
-        ln["marcado"], ln["nota"] = marcado, nota
+        if ln["chave"] in fatura_sim:
+            ln["fatura"] = True
+        elif ln["chave"] in fatura_nao:
+            ln["fatura"] = False
+        ln["marcado"] = not ((ln["fatura"] and tirar_fatura) or ln["par"])
+        ln["nota"] = _nota_conferencia(ln)
         saida.append(ln)
     return saida
+
+
+def _nota_conferencia(ln) -> str:
+    """O aviso da coluna Observação: já lançado e/ou pagamento de fatura."""
+    nota = "Pagamento da fatura do cartão" if ln.get("fatura") else ""
+    if ln.get("par"):
+        quem = " ".join((ln.get("ja_lancado") or "").split())
+        nota = (f"Parece já lançado: {quem}" if quem else "Parece já lançado") + \
+            (f"; {nota}" if nota else "")
+    return nota
 
 
 def gravar_do_banco(marcadas, desmarcadas, estado) -> int:
@@ -2110,6 +2120,12 @@ def gravar_do_banco(marcadas, desmarcadas, estado) -> int:
                                       ln.get("Transacao") or ""]
     for ln in desmarcadas:
         ignorados[ln["id"]] = hoje
+    fatura_sim = estado.setdefault("fatura_sim", {})
+    fatura_nao = estado.setdefault("fatura_nao", {})
+    for ln in list(marcadas) + list(desmarcadas):
+        if ln.get("fatura_mudou") and ln.get("chave"):
+            (fatura_sim if ln.get("fatura") else fatura_nao)[ln["chave"]] = hoje
+            (fatura_nao if ln.get("fatura") else fatura_sim).pop(ln["chave"], None)
     limite = (datetime.date.today() - datetime.timedelta(days=_PLUGGY_GUARDA_DIAS)).isoformat()
     for d in (gravados, ignorados):
         for k in [k for k, v in d.items() if str(v) < limite]:
@@ -3509,7 +3525,7 @@ class DialogoConferirBanco(QDialog):
     COLS = ["", "Data", "Banco", "Descrição", "Valor", "Categoria", "Sub-Categoria",
             "Transação", "Observação"]
 
-    def __init__(self, linhas, avisos=(), parent=None):
+    def __init__(self, linhas, avisos=(), parent=None, tirar_fatura=True):
         super().__init__(parent)
         self.setWindowTitle("Conferir os lançamentos do banco")
         self._linhas = linhas
@@ -3574,19 +3590,10 @@ class DialogoConferirBanco(QDialog):
             t.setCellWidget(i, 5, cb_cat)
             t.setCellWidget(i, 6, cb_sub)
             t.setCellWidget(i, 7, cb_tran)
-            nota = ln["nota"] or (f"No banco: {ln['cat_banco']}" if ln["cat_banco"] else "")
-            it = QTableWidgetItem(nota)
+            it = QTableWidgetItem()
             it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-            dica = nota
-            if ln.get("par"):
-                dica = ("Já existe no programa um lançamento com o mesmo dia e valor"
-                        + (f": {' '.join(ln['ja_lancado'].split())}" if ln.get("ja_lancado") else "")
-                        + ". Por isso este veio desmarcado, com as categorias daquele."
-                        " Se for outro gasto, é só marcar.")
-            it.setToolTip(dica)
-            if ln["nota"]:
-                it.setForeground(QBrush(QColor("#e65100")))
             t.setItem(i, 8, it)
+            self._mostrar_obs(i)
         t.resizeColumnsToContents()
         t.setColumnWidth(3, min(max(t.columnWidth(3), 220), 340))
         for j in (5, 6, 7):
@@ -3631,6 +3638,17 @@ class DialogoConferirBanco(QDialog):
         self._bt_gravar = _btn("Gravar os marcados", "#4CAF50", self._gravar, 170)
         baixo.addWidget(self._bt_gravar)
         lay.addLayout(baixo)
+        self._chk_fatura = QCheckBox("Tirar os pagamentos de fatura do cartão "
+                                     "(as compras do cartão já vêm uma a uma)")
+        self._chk_fatura.setChecked(bool(tirar_fatura))
+        self._chk_fatura.setToolTip(
+            "Gravar as compras do cartão e também o pagamento da fatura contaria o mesmo gasto "
+            "duas vezes. Desligue se o cartão não está conectado no Pluggy: aí o pagamento da "
+            "fatura é o único registro desse gasto.\nSe o programa não reconheceu um pagamento "
+            "de fatura (ou se enganou), use o botão direito na linha.")
+        self._chk_fatura.toggled.connect(self._tirar_fatura)
+        self._chk_fatura.setVisible(any(ln.get("fatura") for ln in linhas))
+        lay.addWidget(self._chk_fatura)
         obs = QLabel("Para marcar ou desmarcar vários de uma vez: clique na caixinha do primeiro "
                      "e, segurando Shift, na do último (ou selecione as linhas e use o botão "
                      "direito). O que ficar desmarcado não volta na próxima busca, a não ser que "
@@ -3739,11 +3757,70 @@ class DialogoConferirBanco(QDialog):
         m = QMenu(self)
         marcar = m.addAction(f"Marcar {qual}")
         desmarcar = m.addAction(f"Desmarcar {qual}")
+        m.addSeparator()
+        eh = m.addAction("É pagamento de fatura do cartão")
+        nao_eh = m.addAction("Não é pagamento de fatura")
         esc = m.exec_(tab.viewport().mapToGlobal(pos))
         if esc is marcar:
             self._marcar_linhas(linhas, Qt.Checked)
         elif esc is desmarcar:
             self._marcar_linhas(linhas, Qt.Unchecked)
+        elif esc in (eh, nao_eh):
+            self._definir_fatura(linhas, esc is eh)
+
+    def _mostrar_obs(self, i):
+        ln = self._linhas[i]
+        it = self._tab.item(i, 8)
+        nota = ln["nota"] or (f"No banco: {ln['cat_banco']}" if ln["cat_banco"] else "")
+        dica = nota
+        if ln.get("par"):
+            dica = ("Já existe no programa um lançamento com o mesmo dia e valor"
+                    + (f": {' '.join(ln['ja_lancado'].split())}" if ln.get("ja_lancado") else "")
+                    + ". Por isso este veio desmarcado, com as categorias daquele."
+                    " Se for outro gasto, é só marcar.")
+        elif ln.get("fatura"):
+            dica = ("Pagamento da fatura do cartão: as compras do cartão já vêm uma a uma. "
+                    "Se não for, use o botão direito > Não é pagamento de fatura.")
+        it.setText(nota)
+        it.setToolTip(dica)
+        it.setForeground(QBrush(QColor("#e65100" if ln["nota"] else "#263238")))
+
+    def _definir_fatura(self, linhas, sim):
+        """A pessoa diz que estas linhas são (ou não são) pagamento de fatura; as
+        outras com a mesma descrição vão junto, e o programa lembra na gravação."""
+        chaves = {self._linhas[i]["chave"] for i in linhas}
+        afetadas = [k for k, ln in enumerate(self._linhas) if k in linhas or ln["chave"] in chaves]
+        tirar = self._chk_fatura.isChecked()
+        self._em_lote = True
+        try:
+            for k in afetadas:
+                ln = self._linhas[k]
+                ln["fatura"], ln["fatura_mudou"] = sim, True
+                ln["nota"] = _nota_conferencia(ln)
+                self._mostrar_obs(k)
+                if sim and tirar:
+                    self._tab.item(k, 0).setCheckState(Qt.Unchecked)
+                elif not sim and not ln.get("par"):
+                    self._tab.item(k, 0).setCheckState(Qt.Checked)
+        finally:
+            self._em_lote = False
+        if sim:
+            self._chk_fatura.setVisible(True)
+        self._contar()
+
+    def _tirar_fatura(self, tirar):
+        faturas = [k for k, ln in enumerate(self._linhas) if ln.get("fatura")]
+        self._em_lote = True
+        try:
+            for k in faturas:
+                marcar = not tirar and not self._linhas[k].get("par")
+                self._tab.item(k, 0).setCheckState(Qt.Checked if marcar else Qt.Unchecked)
+        finally:
+            self._em_lote = False
+        self._contar()
+
+    def tirar_fatura(self) -> bool:
+        return self._chk_fatura.isChecked()
 
     def _so_o_mes(self, idx):
         alvo = self._cb_mes.itemData(idx)
@@ -3758,8 +3835,9 @@ class DialogoConferirBanco(QDialog):
                 dentro = bool(d) and (d.year, d.month) == alvo
                 if dentro and primeira is None:
                     primeira = i
+                sugerido = not ((ln.get("fatura") and self._chk_fatura.isChecked()) or ln.get("par"))
                 self._tab.item(i, 0).setCheckState(
-                    Qt.Checked if dentro and ln["marcado"] else Qt.Unchecked)
+                    Qt.Checked if dentro and sugerido else Qt.Unchecked)
         finally:
             self._em_lote = False
         self._contar()
@@ -4020,7 +4098,7 @@ class AbaImport(QWidget):
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             QApplication.processEvents()
-            dlg = DialogoConferirBanco(prep, avisos, self)
+            dlg = DialogoConferirBanco(prep, avisos, self, estado.get("tirar_fatura", True))
         finally:
             QApplication.restoreOverrideCursor()
         if dlg.exec_() != QDialog.Accepted:
@@ -4028,6 +4106,7 @@ class AbaImport(QWidget):
                                 "#607d8b")
             return
         marcadas, desmarcadas = dlg.marcadas(), dlg.desmarcadas()
+        estado["tirar_fatura"] = dlg.tirar_fatura()
         try:
             n = gravar_do_banco(marcadas, desmarcadas, estado)
         except Exception as e:
