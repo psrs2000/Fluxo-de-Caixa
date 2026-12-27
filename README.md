@@ -71,7 +71,7 @@ Distribuído sob a licença **[MIT](LICENSE)** — use, modifique e distribua à
 1. [O que é este programa e para quem ele serve](#1-o-que-é-este-programa-e-para-quem-ele-serve)
 2. [Visão geral da tela principal](#2-visão-geral-da-tela-principal)
 3. [Aba "Dados" — lançando suas receitas e despesas](#3-aba-dados--lançando-suas-receitas-e-despesas)
-4. [Aba "Importar" — trazendo dados de uma planilha](#4-aba-importar--trazendo-dados-de-uma-planilha)
+4. [Aba "Importar" — trazendo dados de uma planilha ou do banco](#4-aba-importar--trazendo-dados-de-uma-planilha-ou-do-banco)
 5. [Aba "Categorias" — cadastrando Categoria, Sub-Categoria e Transação](#5-aba-categorias--cadastrando-categoria-sub-categoria-e-transação)
 6. [Aba "Tabela Dinâmica" — o coração do programa](#6-aba-tabela-dinâmica--o-coração-do-programa)
 7. [Aba "Dashboard" — o resumo visual das suas finanças](#7-aba-dashboard--o-resumo-visual-das-suas-finanças)
@@ -129,7 +129,7 @@ O programa é organizado em **7 abas**, no topo da janela:
 | Aba | Para que serve |
 |---|---|
 | **Dados** | Cadastrar, editar, excluir e pesquisar seus lançamentos, um por um |
-| **Importar** | Trazer uma grande quantidade de lançamentos de uma vez, a partir de uma planilha Excel/CSV |
+| **Importar** | Trazer uma grande quantidade de lançamentos de uma vez, a partir de uma planilha Excel/CSV — ou direto do banco, pelo Open Finance |
 | **Categorias** | Cadastrar as Categorias, Sub-Categorias e Transações que aparecem como sugestão na aba Dados |
 | **Tabela Dinâmica** | Cruzar e analisar os dados em qualquer combinação (a parte mais poderosa) |
 | **Dashboard** | Um painel visual de resumo, com cartões e mini-tabelas, para uma visão rápida |
@@ -215,13 +215,13 @@ Abaixo da tabela, uma linha de status mostra quantos registros estão sendo exib
 
 ---
 
-## 4. Aba "Importar" — trazendo dados de uma planilha
+## 4. Aba "Importar" — trazendo dados de uma planilha ou do banco
 
-Se você já tem seus lançamentos em uma planilha Excel ou CSV (por exemplo, extrato de cartão de crédito exportado pelo banco), não precisa digitar tudo de novo: importe o arquivo de uma vez.
+Se você já tem seus lançamentos em uma planilha Excel ou CSV (por exemplo, extrato de cartão de crédito exportado pelo banco), não precisa digitar tudo de novo: importe o arquivo de uma vez. E, no quadro **Buscar no banco**, o programa pode trazer os lançamentos **direto do seu banco**, pelo Open Finance (seção 4.4).
 
 ![Aba Importar, com a planilha modelo preenchida na pré-visualização](manual_assets/03_aba_importar.png)
 
-### Planilha modelo
+### 4.1 Planilha modelo
 
 Não tem uma planilha pronta, ou não sabe como montá-la? Clique em **Baixar planilha modelo…** e salve o arquivo (o programa oferece abri-lo no Excel em seguida). Ele tem duas abas:
 
@@ -234,7 +234,7 @@ Ao preencher:
 - **Valor** negativo para saída e positivo para entrada;
 - **Categoria, Sub-Categoria, Transação e Descrição** podem ficar em branco. Nomes que ainda não existem são cadastrados sozinhos na aba **Categorias** (seção 5).
 
-### Passo a passo
+### 4.2 Passo a passo
 
 1. Clique em **"..."** ao lado de "Arquivo" e selecione seu arquivo `.csv`, `.xls` ou `.xlsx`.
 2. Se for um `.csv`, confira o **Separador CSV** (geralmente `;` no Brasil, mas pode ser `,` dependendo de como o arquivo foi gerado).
@@ -244,7 +244,7 @@ Ao preencher:
    - **Sobrescrever banco (apaga tudo antes)** — ⚠️ **apaga todos os lançamentos atuais** antes de importar os novos. Use com cuidado; o programa pede uma confirmação extra antes de executar essa opção.
 5. Clique em **Importar**.
 
-### Como o programa identifica as colunas
+### 4.3 Como o programa identifica as colunas
 
 O programa procura, no cabeçalho da sua planilha, colunas com nomes parecidos com: `Data`, `Categoria`, `Sub_Categoria`/`Sub-Categoria`, `Transação`, `Descrição` e `Valor` (não precisa ser exatamente igual — maiúsculas/minúsculas e pequenas variações de nome são reconhecidas). Se uma coluna não for encontrada, ela é importada vazia (ou zero, no caso do Valor). Colunas a mais são ignoradas — por isso, um arquivo gerado pelo **Exportar** da aba Dados (que traz também `id`, `Mês` e `Ano`) também pode ser importado.
 
@@ -253,6 +253,60 @@ O programa procura, no cabeçalho da sua planilha, colunas com nomes parecidos c
 **Datas:** qualquer que seja o formato da planilha (por exemplo, `2026-11-03 19:47:00`, comum em arquivos Excel), a data é gravada no padrão brasileiro `03/11/2026 19:47`, igual aos lançamentos digitados. Datas sem hora ficam só como `03/11/2026`.
 
 > **Dica:** antes de importar uma planilha grande pela primeira vez, teste com uma cópia pequena (5 a 10 linhas) para garantir que as colunas estão sendo reconhecidas corretamente, e só depois importe o arquivo completo.
+
+### 4.4 Buscar no banco (Open Finance pelo Pluggy)
+
+Em vez de baixar o extrato e importar, o programa pode **buscar os lançamentos direto no banco**, pelo **Open Finance** — o sistema do Banco Central em que você autoriza um serviço a ler os dados da sua conta. Quem faz essa ponte é o **Pluggy Passport**, que é **grátis para ler as suas próprias contas**.
+
+- **Só leitura:** o programa lê o extrato e mais nada. Ele não faz pagamentos nem transferências, e nem teria como.
+- **Direto do seu computador:** o programa fala com o Pluggy sem passar por nenhum outro lugar.
+- **Só no programa do computador.** A versão web recebe os lançamentos pela sincronização (seções 13 e 14), como qualquer outro lançamento.
+- **Só contas suas.** O Pluggy Passport é para as contas do próprio titular, conectadas com o seu CPF.
+
+![O quadro Buscar no banco, na aba Importar](manual_assets/24_quadro_buscar_banco.png)
+
+#### Preparar (uma vez só)
+
+1. **Conecte os bancos no Pluggy Passport.** Entre em [passport.pluggy.ai](https://passport.pluggy.ai/connections) e, na **Carteira**, conecte cada banco: o Pluggy pede o seu CPF e manda você autorizar no app ou no site do banco. Lá você escolhe o que compartilhar — para o programa, basta a **conta corrente** (e o **cartão de crédito**, se quiser trazer as compras dele).
+2. **Crie o acesso pela API.** Ainda no Passport, abra **Acesso via API** (o botão **Abrir o Pluggy Passport**, no programa, já vai direto para lá). Confirme o CPF se ele pedir, crie uma **equipe pessoal** (ou escolha uma que seja sua), marque os bancos e clique em **Criar acesso**.
+3. **Copie os códigos.** Aparecem o **Client ID** e o **Client Secret**. ⚠️ O Client Secret aparece **uma vez só**: copie na hora. Depois, em **Conexões na API**, procure o status **Disponível na API** e copie o **Item ID** (`itemId`) que aparece embaixo de cada banco. Os IDs da Carteira não servem: tem de ser o de **Conexões na API**.
+4. **Cole no programa.** Na aba **Importar**, no quadro **Buscar no banco**, clique em **Configurar…**, cole o Client ID, o Client Secret e os Item IDs (um por linha) e clique em **Testar conexão**. Se aparecer *"Tudo certo!"*, com os seus bancos, clique em **Salvar**.
+
+![Configurar o Pluggy, depois de Testar conexão (códigos inventados)](manual_assets/22_configurar_pluggy.png)
+
+> **Trate o Client Secret como uma senha.** Junto com o Client ID, ele dá acesso a todos os extratos que você compartilhou. No programa, ele fica guardado com a proteção do Windows, que só abre no seu usuário do Windows, neste computador. Não mande esse código por e-mail nem por mensagem. Se ele vazar, revogue o acesso no Passport (**Acesso via API**) e crie outro.
+
+#### No dia a dia
+
+1. Na aba **Importar**, confira a data em **Trazer a partir de** e clique em **Buscar no banco**. Na primeira vez, o programa sugere o dia seguinte ao seu último lançamento; depois, uma semana antes da última busca (o banco às vezes demora a lançar). Pode mudar a data à vontade: o que já foi trazido não vem de novo.
+2. Abre a janela **Conferir os lançamentos do banco**, com tudo o que chegou:
+   - **Categoria e Sub-Categoria:** o programa sugere pelo que você já usou para a mesma descrição. Ao escolher a categoria de um lançamento, os outros com a mesma descrição que ainda estão em branco na lista vão junto. E ele aprende: nas próximas buscas, quase tudo já vem preenchido.
+   - **Transação:** já vem pelo que o banco informa — Pix, Boleto, Transferência, Débito, ou Crédito para o cartão.
+   - **Descrição:** vem do banco, com o nome de quem recebeu ou mandou o dinheiro, quando o banco informa. Dois cliques para mudar.
+   - **Observação:** a categoria que o próprio banco deu (para ajudar a escolher a sua), ou o motivo de o lançamento ter vindo desmarcado.
+   - **Vêm desmarcados:** o **pagamento da fatura do cartão** (as compras do cartão já entram uma a uma, e gravar o pagamento contaria o gasto duas vezes) e o que **parece já lançado** (mesmo dia e mesmo valor de um lançamento que já está no programa). Se quiser gravar mesmo assim, é só marcar.
+3. Clique em **Gravar os marcados**. Os lançamentos entram na aba **Dados**, como se tivessem sido digitados. **Cancelar** não grava nada: os lançamentos voltam na próxima busca.
+
+![Conferir os lançamentos do banco (dados inventados)](manual_assets/23_conferir_banco.png)
+
+Como os lançamentos chegam:
+
+- **Sinal:** saída negativa e entrada positiva, como no resto do programa. No cartão, a compra entra como saída e o estorno como entrada.
+- **Parcelas:** cada parcela entra com a data da compra avançada um mês por parcela — a 3ª parcela de uma compra feita em 15/10 entra em 15/12 — e com o número na descrição, por exemplo *(3/10)*.
+- **Compras em outra moeda:** entram pelo valor em reais.
+- **Pendentes:** o que o banco ainda não confirmou fica para a próxima busca.
+
+O que você **desmarcou** não volta na próxima busca. Para ver esses lançamentos de novo, marque **Mostrar de novo os que deixei de fora** antes de clicar em **Buscar no banco**.
+
+#### Avisos e problemas
+
+- **"O banco pediu para renovar a autorização"** ou **"a autorização do banco vence em…"**: a autorização do Open Finance tem prazo. Entre no Passport e reconecte o banco.
+- **"O Pluggy não aceitou o Client ID ou o Client Secret"**: confira se copiou os dois certinho. Se perdeu o Client Secret, crie um novo acesso no Passport e cole os códigos novos em **Configurar…**.
+- **"O Client Secret venceu"**: crie um novo acesso no Passport e cole os códigos novos.
+- **"O Pluggy não achou esta conexão"**: confira o Item ID daquele banco (seção acima, passo 3).
+- **"Não consegui abrir o Client Secret guardado"**: acontece quando o arquivo `pluggy.json` veio de outro computador ou de outro usuário do Windows. Clique em **Configurar…** e cole o Client Secret de novo.
+- **Não veio o lançamento de hoje:** o Pluggy não consulta o banco a cada busca do programa; ele atualiza os dados de tempos em tempos. O lançamento de hoje pode só chegar amanhã.
+- **Parar de usar:** em **Configurar…**, o botão **Apagar estes dados** tira os códigos deste computador. Os lançamentos já gravados continuam no programa. Para cortar o acesso de vez, revogue também o acesso no Passport (**Acesso via API**).
 
 ---
 
@@ -591,12 +645,13 @@ Na aba **Dados**, a exportação leva **todos os lançamentos que passam no filt
 
 ## 11. Onde ficam seus dados e como fazer backup
 
-Seus dados ficam salvos em dois arquivos, na mesma pasta onde está o programa:
+Seus dados ficam salvos nestes arquivos, na mesma pasta onde está o programa:
 
 | Arquivo | Conteúdo |
 |---|---|
 | `dados.db` | **Todos os seus lançamentos financeiros.** Este é o arquivo mais importante — faça backup dele regularmente! |
 | `config.json` | Suas preferências de tela: filtros salvos, larguras de colunas, configuração da Tabela Dinâmica e do Dashboard, tamanho/posição da janela — e as opções da sincronização com o celular (inclusive o código de pareamento) |
+| `pluggy.json` | Só existe se você usar o **Buscar no banco** (seção 4.4): os códigos do Pluggy (o Client Secret protegido pelo Windows), a lista do que já veio do banco e o que o programa aprendeu sobre as suas categorias |
 
 > **Dica de backup:** copie o arquivo `dados.db` periodicamente (por exemplo, semanalmente) para um pendrive, e-mail para você mesmo, ou serviço de nuvem (Google Drive, OneDrive, Dropbox). Se você perder ou corromper esse arquivo sem backup, perde todo o histórico de lançamentos.
 
@@ -730,6 +785,7 @@ As abas **Tabela** (Tabela Dinâmica), **Dashboard**, **Médias** e **Categorias
 | **Backup automático** | Ao fechar o programa | Enquanto usa (só Chrome/Edge no computador); no celular, lembrete de cópia |
 | **Sincronização** | Pela pasta do **Google Drive para computador** (o programa percebe quando o arquivo muda e atualiza a tela), ou atendendo o celular direto, **pelo Tailscale** | **Direto com o Google Drive** (seção 13) ou **direto com o programa do computador**, pelo Tailscale (seção 14) |
 | **Itens marcados nas Médias** | Começam desmarcados a cada abertura | Ficam lembrados |
+| **Buscar no banco (Open Finance)** | Na aba **Importar** (seção 4.4) | Não tem: os lançamentos trazidos pelo computador chegam pela sincronização |
 
 ---
 
@@ -954,6 +1010,12 @@ Isso é normal em bases muito grandes, mas o programa já é otimizado para atua
 **"Posso usar o programa para mais de uma pessoa/empresa?"**
 Sim. A forma mais simples ainda é ter uma cópia da pasta do programa para cada perfil (cada cópia com seu próprio `dados.db`). Mas agora também é possível manter vários arquivos `.db` e alternar entre eles na aba **Configurações → Banco de Dados → Procurar...**, sem precisar de cópias separadas do programa.
 
+**"O 'Buscar no banco' consegue mexer no meu dinheiro?"**
+Não. O programa só **lê** o extrato. A autorização que você deu no app do banco é de **compartilhamento de dados** (contas e lançamentos); um pagamento pelo Open Finance precisaria de outra autorização, dada no app do banco a cada pagamento — e o programa não faz nada disso. Você pode cancelar o compartilhamento a qualquer hora, no app do banco ou no Pluggy Passport.
+
+**"Busquei no banco e não veio o lançamento de hoje."**
+O Pluggy atualiza os dados do banco de tempos em tempos, e não a cada busca; e o que o banco ainda não confirmou (pendente) fica para a próxima busca. Tente de novo no dia seguinte: o que já foi trazido não se repete.
+
 **"Esqueci a senha de acesso ao programa, e agora?"**
 Não existe recuperação automática de senha. É necessário abrir o arquivo `config.json` (na mesma pasta do programa) e remover manualmente a chave `"auth"`, ou pedir ajuda a quem instalou o programa para você.
 Na **versão web**, a tela de senha tem **Esqueci a senha**, que apaga os dados daquele aparelho para você recomeçar a partir de uma cópia (seção 12.5).
@@ -1013,6 +1075,8 @@ No iPhone nenhum site pode mostrar esse botão. Instale pelo Safari: **Compartil
 | **Dashboard** | Painel visual de resumo, com indicadores e tabelas resumidas, para uma visão rápida |
 | **Exportar** | Gerar um arquivo (Excel ou CSV) com os dados que estão sendo exibidos na tela |
 | **Importar** | Trazer dados de um arquivo externo (Excel ou CSV) para dentro do programa |
+| **Open Finance** | O sistema do Banco Central em que você autoriza um serviço a ler os dados da sua conta no banco (saldo e extrato) |
+| **Pluggy Passport** | O serviço que conecta as suas contas pelo Open Finance e as entrega ao programa, no **Buscar no banco** — grátis para as suas próprias contas |
 | **Média por período** | Soma de tudo no intervalo dividida pela quantidade de meses (ou anos) do intervalo, medida pelos dias corridos — o valor típico por mês/ano |
 | **Backup** | Uma cópia de segurança do banco de dados, guardada em outro local |
 | **Versão web** | O Fluxo de Caixa rodando no navegador (celular ou computador), com os dados guardados no próprio aparelho (e, com a sincronização ligada, também no seu Google Drive ou no seu computador) |

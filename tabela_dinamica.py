@@ -13,6 +13,12 @@ import threading
 import http.server
 import tempfile
 import time
+import base64
+import calendar
+import unicodedata
+import urllib.request
+import urllib.parse
+import urllib.error
 from html import escape as html_escape
 from collections import Counter
 
@@ -39,7 +45,7 @@ from PyQt5.QtWidgets import (
     QAbstractItemView, QStatusBar, QFrame,
     QMenu, QWidgetAction, QDateEdit, QListWidget, QListWidgetItem,
     QScrollArea,
-    QInputDialog, QDialog, QDialogButtonBox, QShortcut,
+    QInputDialog, QDialog, QDialogButtonBox, QShortcut, QPlainTextEdit,
     QStyle, QStyleOptionComboBox, QStyleOptionSpinBox,
 )
 from PyQt5.QtCore import Qt, QSize, QSortFilterProxyModel, QDate, QTimer, QObject, pyqtSignal, QUrl, QPointF
@@ -1416,6 +1422,620 @@ def gerar_modelo_importacao(path: str):
 
 
 # ═══════════════════════════════════════════════════════════
+#  BUSCAR NO BANCO (Open Finance pelo Pluggy)
+#  O Pluggy Passport é grátis para a pessoa ler as PRÓPRIAS contas. Lá, em
+#  "Acesso via API", ela cria um acesso e cola aqui o Client ID, o Client
+#  Secret e o Item ID de cada banco. O programa fala direto com o Pluggy:
+#  os extratos não passam por nenhum outro lugar.
+# ═══════════════════════════════════════════════════════════
+
+# endereço da API (FLUXO_PLUGGY_URL só nos testes, com um Pluggy simulado)
+PLUGGY_URL = os.environ.get("FLUXO_PLUGGY_URL", "https://api.pluggy.ai").rstrip("/")
+PLUGGY_PASSPORT = "https://passport.pluggy.ai/acesso-api"
+# códigos do acesso, o que já foi trazido e o que a pessoa ensinou ao conferir
+PLUGGY_PATH = os.path.join(_app_dir(), "pluggy.json")
+_PLUGGY_GUARDA_DIAS = 550       # depois disso, esquece quais lançamentos já trouxe
+
+
+def pluggy_load() -> dict:
+    try:
+        with open(PLUGGY_PATH, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def pluggy_save(estado: dict):
+    tmp = PLUGGY_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(estado, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, PLUGGY_PATH)
+
+
+def pluggy_configurado(estado: dict) -> bool:
+    return bool(estado.get("client_id") and estado.get("client_secret") and estado.get("itens"))
+
+
+def _dpapi(dados: bytes, abrir: bool) -> bytes:
+    """Cifra (ou abre) com a proteção de dados do Windows: só o mesmo usuário
+    do Windows, neste computador, consegue abrir o que foi cifrado."""
+    import ctypes
+    from ctypes import wintypes
+
+    class _Blob(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+    buf = ctypes.create_string_buffer(dados, len(dados))
+    entrada = _Blob(len(dados), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+    saida = _Blob()
+    crypt32 = ctypes.windll.crypt32
+    fn = crypt32.CryptUnprotectData if abrir else crypt32.CryptProtectData
+    # (dados, descrição, entropia, reservado, aviso, 0x01 = sem janelas, resultado)
+    if not fn(ctypes.byref(entrada), None, None, None, None, 0x01, ctypes.byref(saida)):
+        raise ctypes.WinError()
+    try:
+        return ctypes.string_at(saida.pbData, saida.cbData)
+    finally:
+        ctypes.windll.kernel32.LocalFree(saida.pbData)
+
+
+def proteger_segredo(texto: str) -> str:
+    dados = texto.encode("utf-8")
+    if os.name == "nt":
+        return "dpapi:" + base64.b64encode(_dpapi(dados, False)).decode("ascii")
+    # fora do Windows (só nos testes) fica apenas disfarçado
+    return "b64:" + base64.b64encode(dados).decode("ascii")
+
+
+def abrir_segredo(guardado: str) -> str:
+    tipo, _, resto = (guardado or "").partition(":")
+    bruto = base64.b64decode(resto.encode("ascii"))
+    if tipo == "dpapi":
+        bruto = _dpapi(bruto, True)
+    elif tipo != "b64":
+        raise ValueError("o Client Secret está guardado num formato desconhecido")
+    return bruto.decode("utf-8")
+
+
+class ErroPluggy(Exception):
+    """Erro já explicado em português, para mostrar na tela."""
+
+    def __init__(self, texto, codigo=None, login=False, rede=False):
+        super().__init__(texto)
+        self.codigo = codigo
+        self.login = login          # o Pluggy recusou o Client ID / Client Secret
+        self.rede = rede            # nem chegou ao Pluggy (internet)
+
+
+class ClientePluggy:
+    """Fala com a API do Pluggy (só leitura: contas e lançamentos)."""
+
+    def __init__(self, client_id, client_secret, url=None, espera=40):
+        self.client_id = client_id.strip()
+        self.client_secret = client_secret.strip()
+        self.url = (url or PLUGGY_URL).rstrip("/")
+        self.espera = espera
+        self._chave, self._chave_em = None, 0.0
+
+    def _chave_api(self):
+        if self._chave and time.time() - self._chave_em < 100 * 60:   # a chave vale 2 horas
+            return self._chave
+        r = self._pedir("POST", "auth", corpo={"clientId": self.client_id,
+                                               "clientSecret": self.client_secret}, chave=False)
+        chave = r.get("apiKey") if isinstance(r, dict) else None
+        if not chave:
+            raise ErroPluggy("O Pluggy não devolveu a chave de acesso. Tente de novo daqui a pouco.")
+        self._chave, self._chave_em = chave, time.time()
+        return chave
+
+    def _pedir(self, metodo, caminho, params=None, corpo=None, chave=True):
+        url = f"{self.url}/{caminho}"
+        if params:
+            url += "?" + urllib.parse.urlencode(
+                {k: v for k, v in params.items() if v not in (None, "")})
+        cab = {"Accept": "application/json", "User-Agent": "FluxoDeCaixa"}
+        dados = None
+        if corpo is not None:
+            dados = json.dumps(corpo).encode("utf-8")
+            cab["Content-Type"] = "application/json"
+        if chave:
+            cab["X-API-KEY"] = self._chave_api()
+        req = urllib.request.Request(url, data=dados, headers=cab, method=metodo)
+        try:
+            with urllib.request.urlopen(req, timeout=self.espera) as r:
+                txt = r.read().decode("utf-8")
+        except urllib.error.HTTPError as e:
+            try:
+                info = json.loads(e.read().decode("utf-8") or "{}")
+            except Exception:
+                info = {}
+            if not isinstance(info, dict):
+                info = {}
+            raise ErroPluggy(self._explicar(e.code, info, caminho), e.code,
+                             login=(caminho == "auth")) from None
+        except (urllib.error.URLError, OSError):     # sem internet, demorou demais...
+            raise ErroPluggy("Não consegui falar com o Pluggy. Confira se a internet "
+                             "está funcionando e tente de novo.", rede=True) from None
+        try:
+            return json.loads(txt) if txt.strip() else {}
+        except ValueError:
+            raise ErroPluggy("O Pluggy mandou uma resposta que o programa não entendeu.") from None
+
+    @staticmethod
+    def _explicar(codigo, info, caminho):
+        cod = str(info.get("codeDescription") or info.get("code") or "").upper()
+        msg = str(info.get("message") or "").strip()
+        if caminho == "auth":
+            if "EXPIRED" in cod:
+                return ("O Client Secret venceu. No Pluggy Passport (Acesso via API), crie um "
+                        "novo acesso e cole aqui o novo Client ID e o novo Client Secret.")
+            if codigo in (400, 401, 403):
+                return ("O Pluggy não aceitou o Client ID ou o Client Secret. Confira se "
+                        "copiou os dois certinho.")
+        if codigo == 401:
+            return "O Pluggy recusou a chave de acesso. Tente buscar de novo."
+        if codigo == 403:
+            return ("O Pluggy não deixou ler esta conexão. Confira, no Pluggy Passport "
+                    "(Acesso via API), se este banco está compartilhado no seu acesso.")
+        if codigo == 404:
+            return "O Pluggy não achou esta conexão. Confira o Item ID (cada banco tem o seu)."
+        if codigo == 429:
+            return "Foram muitas consultas seguidas. Espere um minuto e tente de novo."
+        if codigo >= 500:
+            return "O Pluggy está com problema agora. Tente de novo mais tarde."
+        return f"O Pluggy respondeu com um erro ({codigo}){': ' + msg if msg else ''}."
+
+    def item(self, item_id):
+        return self._pedir("GET", f"items/{urllib.parse.quote(item_id, safe='')}")
+
+    def contas(self, item_id):
+        r = self._pedir("GET", "accounts", {"itemId": item_id})
+        return [c for c in (r.get("results") or []) if isinstance(c, dict)]
+
+    def lancamentos(self, conta_id, desde: datetime.date):
+        """Todos os lançamentos da conta a partir de `desde` (página por página)."""
+        try:
+            return self._lancamentos_v2(conta_id, desde)
+        except ErroPluggy as e:
+            if e.codigo != 404:
+                raise
+        return self._lancamentos_v1(conta_id, desde)     # API antiga, por número de página
+
+    def _lancamentos_v2(self, conta_id, desde):
+        params = {"accountId": conta_id, "dateFrom": desde.isoformat()}
+        todos = []
+        for _ in range(500):                             # trava de segurança
+            r = self._pedir("GET", "v2/transactions", params)
+            todos.extend(t for t in (r.get("results") or []) if isinstance(t, dict))
+            prox = r.get("next")
+            depois = urllib.parse.parse_qs(urllib.parse.urlsplit(prox).query).get("after") \
+                if prox else None
+            if not depois:
+                break
+            params = {**params, "after": depois[0]}
+        return todos
+
+    def _lancamentos_v1(self, conta_id, desde):
+        todos, pagina = [], 1
+        while pagina <= 500:
+            r = self._pedir("GET", "transactions", {"accountId": conta_id,
+                            "from": desde.isoformat(), "pageSize": 500, "page": pagina})
+            todos.extend(t for t in (r.get("results") or []) if isinstance(t, dict))
+            if pagina >= int(r.get("totalPages") or 1):
+                break
+            pagina += 1
+        return todos
+
+
+def _sem_acento(txt) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", str(txt))
+                   if unicodedata.category(c) != "Mn")
+
+
+def _chave_descricao(txt) -> str:
+    """A descrição sem números, acentos e pontuação, para reconhecer o mesmo
+    lançamento de outros meses: "PIX enviado 05/12 Padaria" -> "pix enviado padaria"."""
+    t = re.sub(r"[^a-z]+", " ", _sem_acento(txt).casefold())
+    return " ".join(t.split())
+
+
+def _data_pluggy(valor):
+    """Data do Pluggy ("2026-12-05T03:00:00.000Z") no horário de Brasília.
+    Meia-noite em UTC quer dizer "só o dia", sem horário."""
+    txt = str(valor or "").strip()
+    if not txt:
+        return None
+    try:
+        d = datetime.datetime.fromisoformat(txt.replace("Z", "+00:00"))
+    except ValueError:
+        try:
+            return datetime.datetime.strptime(txt[:10], "%Y-%m-%d")
+        except ValueError:
+            return None
+    if d.tzinfo is None:
+        return d
+    utc = d.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+    if (utc.hour, utc.minute, utc.second) == (0, 0, 0):
+        return utc
+    return utc - datetime.timedelta(hours=3)   # Brasília (sem horário de verão desde 2019)
+
+
+def _somar_meses(d, n):
+    m = d.month - 1 + n
+    ano, mes = d.year + m // 12, m % 12 + 1
+    return d.replace(year=ano, month=mes, day=min(d.day, calendar.monthrange(ano, mes)[1]))
+
+
+def _texto_data(d) -> str:
+    if d is None:
+        return ""
+    return d.strftime("%d/%m/%Y") if (d.hour, d.minute) == (0, 0) else d.strftime("%d/%m/%Y %H:%M")
+
+
+# As categorias do Pluggy vêm em inglês: as mais comuns, em português
+_CATEGORIAS_PLUGGY = {
+    "income": "Renda", "salary": "Salário", "retirement": "Aposentadoria",
+    "government aid": "Auxílio do governo", "non-recurring income": "Renda eventual",
+    "loans and financing": "Empréstimos e financiamentos", "loans": "Empréstimos",
+    "financing": "Financiamento", "investments": "Investimentos",
+    "automatic investment": "Investimento automático", "fixed income": "Renda fixa",
+    "mutual funds": "Fundos", "variable income": "Renda variável",
+    "proceeds interests and dividends": "Rendimentos e dividendos", "pension": "Previdência",
+    "same person transfer": "Transferência entre contas próprias",
+    "same person transfer - pix": "Pix entre contas próprias",
+    "same person transfer - ted": "TED entre contas próprias",
+    "transfers": "Transferências", "transfer - pix": "Pix", "transfer - ted": "TED",
+    "transfer - doc": "DOC", "transfer - bank slip": "Boleto", "transfer - cash": "Dinheiro",
+    "transfer - internal": "Transferência interna", "third party transfers": "Transferência para terceiros",
+    "credit card payment": "Pagamento de cartão de crédito",
+    "services": "Serviços", "telecommunications": "Telecomunicações", "internet": "Internet",
+    "mobile": "Celular", "tv": "TV", "education": "Educação", "school": "Escola",
+    "university": "Faculdade", "online courses": "Cursos on-line",
+    "wellness and fitness": "Bem-estar e academia", "gyms and fitness centers": "Academia",
+    "shopping": "Compras", "online shopping": "Compras on-line", "electronics": "Eletrônicos",
+    "clothing": "Roupas", "pet supplies and vet": "Pet e veterinário", "bookstore": "Livraria",
+    "digital services": "Serviços digitais", "video streaming": "Streaming de vídeo",
+    "music streaming": "Streaming de música", "groceries": "Supermercado",
+    "food and drinks": "Alimentação", "eating out": "Restaurantes", "food delivery": "Delivery",
+    "travel": "Viagem", "airport and airlines": "Passagens aéreas", "accomodation": "Hospedagem",
+    "accommodation": "Hospedagem", "donations": "Doações", "gambling": "Apostas",
+    "lottery": "Loteria", "taxes": "Impostos", "income taxes": "Imposto de renda",
+    "tax on financial operations": "IOF", "bank fees": "Tarifas bancárias",
+    "account fees": "Tarifa da conta", "credit card fees": "Tarifas do cartão",
+    "housing": "Moradia", "rent": "Aluguel", "utilities": "Contas da casa", "water": "Água",
+    "electricity": "Energia elétrica", "gas": "Gás", "houseware": "Casa",
+    "urban land and building tax": "IPTU", "healthcare": "Saúde", "dentist": "Dentista",
+    "pharmacy": "Farmácia", "optometry": "Ótica", "hospital clinics and labs": "Hospitais e exames",
+    "transportation": "Transporte", "taxi and ride-hailing": "Táxi e aplicativos",
+    "public transportation": "Transporte público", "car rental": "Aluguel de carro",
+    "automotive": "Veículo", "gas stations": "Combustível", "parking": "Estacionamento",
+    "tolls and in vehicle payment": "Pedágio", "vehicle maintenance": "Manutenção do veículo",
+    "vehicle ownership taxes and fees": "IPVA e taxas do veículo", "traffic tickets": "Multas",
+    "insurance": "Seguros", "life insurance": "Seguro de vida", "health insurance": "Plano de saúde",
+    "vehicle insurance": "Seguro do veículo", "home insurance": "Seguro da casa",
+    "leisure": "Lazer", "tickets": "Ingressos", "cinema, theater and concerts": "Cinema, teatro e shows",
+    "other": "Outros",
+}
+
+
+def _traduzir_categoria(cat) -> str:
+    cat = str(cat or "").strip()
+    return _CATEGORIAS_PLUGGY.get(cat.casefold(), cat)
+
+
+def _contraparte(t) -> str:
+    """Quem recebeu ou mandou o dinheiro (loja, pessoa do Pix...), se o banco informar."""
+    loja = t.get("merchant") or {}
+    nome = loja.get("name") or loja.get("businessName")
+    if not nome:
+        pgto = t.get("paymentData") or {}
+        lado = pgto.get("receiver") if str(t.get("type")).upper() == "DEBIT" else pgto.get("payer")
+        nome = (lado or {}).get("name")
+    return " ".join(str(nome or "").split())
+
+
+def _transacao_sugerida(t, cartao) -> str:
+    if cartao:
+        return "Crédito"
+    pgto = t.get("paymentData") or {}
+    pistas = _sem_acento(" ".join(str(x or "") for x in (
+        pgto.get("paymentMethod"), t.get("operationType"),
+        t.get("description"), t.get("category")))).upper()
+    if "PIX" in pistas:
+        return "Pix"
+    if "BOLETO" in pistas or "TITULO" in pistas:
+        return "Boleto"
+    if re.search(r"\b(TED|DOC|TEF|TRANSF\w*)\b", pistas):
+        return "Transferência"
+    if str(t.get("type")).upper() == "DEBIT":
+        return "Débito"
+    return ""
+
+
+def _eh_pagamento_de_fatura(t, cartao, valor) -> bool:
+    """O pagamento da fatura do cartão: as compras já são lançadas uma a uma,
+    então gravar o pagamento contaria o gasto duas vezes."""
+    cat = _sem_acento(t.get("category") or "").casefold()
+    if any(p in cat for p in ("credit card payment", "pagamento de cartao", "pagamento de fatura")):
+        return True
+    desc = _sem_acento(t.get("description") or "").upper()
+    if cartao:      # no cartão: entrada que não é estorno = pagamento da fatura
+        return valor > 0 and "ESTORNO" not in desc and bool(re.search(r"\bPAG|\bPGTO", desc))
+    if "FATURA" in desc and "CART" in desc:       # "PAG FATURA ITAU CARTAO"
+        return True
+    return bool(re.search(r"\b(PAG\w*|PGTO)\s+(DE\s+|DO\s+)?CART(AO|OES)?\b", desc))
+
+
+def converter_lancamento(t: dict, conta: dict, banco: str):
+    """Um lançamento do Pluggy -> uma linha para conferir. None se ainda está
+    pendente (volta na próxima busca, já confirmado pelo banco)."""
+    if str(t.get("status") or "POSTED").upper() == "PENDING":
+        return None
+    cartao = str(conta.get("type") or "").upper() == "CREDIT"
+    bruto = t.get("amountInAccountCurrency")
+    if bruto is None:
+        bruto = t.get("amount")
+    try:
+        bruto = float(bruto)
+    except (TypeError, ValueError):
+        return None
+    if cartao:          # no cartão, compra vem positiva e pagamento negativo
+        valor = -bruto
+    else:
+        valor = abs(bruto) if str(t.get("type")).upper() == "CREDIT" else -abs(bruto)
+    valor = round(valor, 2) + 0.0     # + 0.0: sem "-0,00"
+    d = _data_pluggy(t.get("date"))
+    desc = " ".join(str(t.get("description") or t.get("descriptionRaw") or "").split())
+    quem = _contraparte(t)
+    if quem and _chave_descricao(quem) not in _chave_descricao(desc):
+        desc = f"{desc} – {quem}" if desc else quem
+    chave = _chave_descricao(desc)
+    meta = t.get("creditCardMetadata") or {}
+    try:
+        n, total = int(meta.get("installmentNumber") or 0), int(meta.get("totalInstallments") or 0)
+    except (TypeError, ValueError):
+        n = total = 0
+    if cartao and n >= 1 and total > 1:     # parcela: no mês em que cai na fatura
+        base = _data_pluggy(meta.get("purchaseDate")) or d
+        if base:
+            d = _somar_meses(base, n - 1)
+        desc += f" ({n}/{total})"
+    return {
+        "id": str(t.get("id") or ""),
+        "Data": _texto_data(d),
+        "Banco": banco,
+        "Descricao": desc,
+        "Valor": valor,
+        "Transacao": _transacao_sugerida(t, cartao),
+        "cat_banco": _traduzir_categoria(t.get("category")),
+        "chave": chave,
+        "fatura": _eh_pagamento_de_fatura(t, cartao, valor),
+        "parcela": cartao and n >= 1 and total > 1,
+    }
+
+
+def _nome_banco(info_item, conta, contas):
+    banco = str((info_item.get("connector") or {}).get("name") or "").strip()
+    nome = banco or str(conta.get("marketingName") or conta.get("name") or "Banco").strip()
+    if str(conta.get("type") or "").upper() == "CREDIT":
+        return f"{nome} (cartão)"
+    if sum(1 for c in contas if str(c.get("type") or "").upper() != "CREDIT") > 1:
+        extra = conta.get("name") or conta.get("number") or ""
+        if extra and extra != nome:
+            return f"{nome} ({extra})"
+    return nome
+
+
+def _segredo_guardado(estado):
+    try:
+        return abrir_segredo(estado.get("client_secret", ""))
+    except Exception:
+        raise ErroPluggy("Não consegui abrir o Client Secret guardado: ele só abre no mesmo "
+                         "usuário do Windows em que foi colado. Clique em Configurar… e "
+                         "cole de novo.") from None
+
+
+def testar_pluggy(estado: dict, segredo: str):
+    """(fora da tela) Confere o acesso: para cada Item ID, o banco e as contas.
+    Devolve [(item_id, banco, contas ou o erro, deu_certo)]."""
+    cli = ClientePluggy(estado.get("client_id", ""), segredo)
+    resumo = []
+    for iid in estado.get("itens") or []:
+        try:
+            info = cli.item(iid)
+        except ErroPluggy as e:
+            if e.login or e.rede:
+                raise
+            info = {}
+        info = info if isinstance(info, dict) else {}
+        try:
+            contas = cli.contas(iid)
+        except ErroPluggy as e:
+            if e.login or e.rede:
+                raise
+            resumo.append((iid, "", str(e), False))
+            continue
+        nomes = [_nome_banco(info, c, contas) for c in contas]
+        banco = str((info.get("connector") or {}).get("name") or "").strip() or \
+            (nomes[0] if nomes else "")
+        resumo.append((iid, banco, ", ".join(nomes) if nomes else "nenhuma conta", bool(nomes)))
+    return resumo
+
+
+def buscar_no_pluggy(estado: dict, desde: datetime.date, segredo=None):
+    """(fora da tela: só rede, não mexe no banco de dados) Traz os lançamentos
+    de cada banco configurado. Devolve (linhas, avisos, nomes {item_id: banco})."""
+    cli = ClientePluggy(estado.get("client_id", ""),
+                        segredo if segredo is not None else _segredo_guardado(estado))
+    linhas, avisos, nomes, vistos = [], [], {}, set()
+    agora = datetime.datetime.now()
+    for iid in estado.get("itens") or []:
+        try:
+            info = cli.item(iid)
+        except ErroPluggy as e:
+            if e.login or e.rede:
+                raise
+            info = {}       # o acesso pessoal pode não mostrar a conexão: segue pelas contas
+        info = info if isinstance(info, dict) else {}
+        banco = str((info.get("connector") or {}).get("name") or "").strip()
+        rotulo = banco or "Uma conexão"
+        if str(info.get("status") or "").upper() in (
+                "LOGIN_ERROR", "OUTDATED", "WAITING_USER_ACTION", "WAITING_USER_INPUT"):
+            avisos.append(f"{rotulo}: o banco pediu para renovar a autorização. Entre no Pluggy "
+                          "Passport e reconecte; até lá os lançamentos podem vir atrasados.")
+        vence = _data_pluggy(info.get("consentExpiresAt"))
+        if vence and vence - agora < datetime.timedelta(days=15):
+            avisos.append(f"{rotulo}: a autorização do banco vence em {vence:%d/%m/%Y}. "
+                          "Renove no Pluggy Passport para continuar buscando.")
+        try:
+            contas = cli.contas(iid)
+            if not contas:
+                avisos.append(f"{rotulo}: o Pluggy não mostrou nenhuma conta nesta conexão "
+                              f"(Item ID {iid}).")
+            for conta in contas:
+                nome = _nome_banco(info, conta, contas)
+                nomes.setdefault(iid, banco or nome)
+                for t in cli.lancamentos(str(conta.get("id") or ""), desde):
+                    ln = converter_lancamento(t, conta, nome)
+                    if not ln or not ln["id"] or ln["id"] in vistos:
+                        continue
+                    data = _parse_data(ln["Data"])
+                    if data and data.date() < desde and not ln["parcela"]:
+                        continue    # antes do pedido (as parcelas ficam: a data foi ajustada)
+                    vistos.add(ln["id"])
+                    linhas.append(ln)
+        except ErroPluggy as e:
+            if e.login or e.rede:
+                raise
+            raise ErroPluggy(f"{banco or 'Item ID ' + iid}: {e}", e.codigo) from None
+    linhas.sort(key=lambda ln: (_parse_data(ln["Data"]) or datetime.datetime.min, ln["Banco"]))
+    return linhas, avisos, nomes
+
+
+def _mapa_descricoes(con):
+    """Descrição (sem números) -> (Categoria, Sub-Categoria, Transação) do
+    lançamento mais recente com ela."""
+    mapa = {}
+    for desc, cat, sub, tran in con.execute(
+            "SELECT Descricao, Categoria, Sub_Categoria, Transacao FROM registros "
+            "WHERE Ano != 1900 ORDER BY id"):
+        chave = _chave_descricao(desc or "")
+        if chave and cat:
+            mapa[chave] = (cat, sub or "", tran or "")
+    return mapa
+
+
+def preparar_conferencia(linhas, estado, incluir_ignorados=False):
+    """Tira o que já foi trazido antes e sugere Categoria, Sub-Categoria e
+    Transação. Vem desmarcado o que parece repetido ou é pagamento de fatura."""
+    gravados = estado.get("gravados") or {}
+    ignorados = {} if incluir_ignorados else (estado.get("ignorados") or {})
+    aprendido = estado.get("aprendido") or {}
+    aprendido_cat = estado.get("aprendido_cat") or {}
+    con = conectar()
+    try:
+        por_desc = _mapa_descricoes(con)
+        ja_tem = Counter((str(d or "")[:10], round(v or 0.0, 2)) for d, v in con.execute(
+            "SELECT Data, Valor FROM registros WHERE Ano != 1900"))
+        cadastradas = {}
+        for (nome,) in con.execute("SELECT nome FROM transacoes"):
+            cadastradas[_sem_acento(nome).casefold()] = nome
+    finally:
+        con.close()
+    saida = []
+    for ln in linhas:
+        if ln["id"] in gravados or ln["id"] in ignorados:
+            continue
+        ln = dict(ln)
+        cat, sub, tran = "", "", ""
+        if ln["chave"] in aprendido:
+            cat, sub, tran = (list(aprendido[ln["chave"]]) + ["", "", ""])[:3]
+        elif ln["chave"] in por_desc:
+            cat, sub, tran = por_desc[ln["chave"]]
+            tran = ""                    # a do banco (Pix, Boleto...) é mais certa
+        elif ln["cat_banco"] in aprendido_cat:
+            cat, sub = (list(aprendido_cat[ln["cat_banco"]]) + ["", ""])[:2]
+        sugerida = tran or ln["Transacao"]
+        ln["Categoria"], ln["Sub_Categoria"] = cat, sub
+        ln["Transacao"] = cadastradas.get(_sem_acento(sugerida).casefold(), sugerida)
+        marcado, nota = True, ""
+        if ln["fatura"]:
+            marcado, nota = False, "Pagamento da fatura do cartão"
+        chave_dup = (ln["Data"][:10], round(ln["Valor"], 2))
+        if ja_tem[chave_dup] > 0:
+            ja_tem[chave_dup] -= 1
+            marcado = False
+            nota = "Parece que já está lançado (mesmo dia e valor)" + (f"; {nota}" if nota else "")
+        ln["marcado"], ln["nota"] = marcado, nota
+        saida.append(ln)
+    return saida
+
+
+def gravar_do_banco(marcadas, desmarcadas, estado) -> int:
+    """Grava os lançamentos marcados, lembra o que já veio (para não repetir)
+    e aprende as categorias escolhidas. Devolve quantos foram gravados."""
+    con = conectar()
+    try:
+        resolvedor = _ResolvedorCadastros(con)
+        for ln in marcadas:
+            mes, ano = _mes_ano(ln["Data"])
+            cat, cat_id = resolvedor.categoria(ln.get("Categoria") or "")
+            sub = resolvedor.subcategoria(ln.get("Sub_Categoria") or "", cat_id)
+            tran = resolvedor.transacao(ln.get("Transacao") or "")
+            con.execute(
+                "INSERT INTO registros (Data,Mes,Ano,Categoria,Sub_Categoria,Transacao,Descricao,Valor)"
+                " VALUES (?,?,?,?,?,?,?,?)",
+                (ln["Data"], mes, ano, cat, sub, tran, ln.get("Descricao") or "", ln["Valor"]))
+        con.commit()
+    finally:
+        con.close()
+    hoje = datetime.date.today().isoformat()
+    gravados = estado.setdefault("gravados", {})
+    ignorados = estado.setdefault("ignorados", {})
+    aprendido = estado.setdefault("aprendido", {})
+    aprendido_cat = estado.setdefault("aprendido_cat", {})
+    for ln in marcadas:
+        gravados[ln["id"]] = hoje
+        ignorados.pop(ln["id"], None)
+        if ln.get("Categoria"):
+            aprendido[ln["chave"]] = [ln["Categoria"], ln.get("Sub_Categoria") or "",
+                                      ln.get("Transacao") or ""]
+            if ln.get("cat_banco"):
+                aprendido_cat[ln["cat_banco"]] = [ln["Categoria"], ln.get("Sub_Categoria") or ""]
+    for ln in desmarcadas:
+        ignorados[ln["id"]] = hoje
+    limite = (datetime.date.today() - datetime.timedelta(days=_PLUGGY_GUARDA_DIAS)).isoformat()
+    for d in (gravados, ignorados):
+        for k in [k for k, v in d.items() if str(v) < limite]:
+            del d[k]
+    pluggy_save(estado)
+    return len(marcadas)
+
+
+def data_inicial_sugerida(estado) -> datetime.date:
+    """De onde buscar: uma semana antes da última busca (o banco às vezes
+    demora a lançar); na primeira vez, o dia seguinte ao último lançamento."""
+    hoje = datetime.date.today()
+    minimo = hoje - datetime.timedelta(days=365)
+    try:
+        ultima = datetime.date.fromisoformat(str(estado.get("ultima_busca") or ""))
+        return max(ultima - datetime.timedelta(days=7), minimo)
+    except ValueError:
+        pass
+    con = conectar()
+    try:
+        datas = [_parse_data(d) for (d,) in con.execute(
+            "SELECT Data FROM registros WHERE Ano != 1900")]
+    finally:
+        con.close()
+    passadas = [d.date() for d in datas if d and d.date() <= hoje]
+    if passadas:
+        return max(min(max(passadas) + datetime.timedelta(days=1), hoje), minimo)
+    return hoje.replace(day=1)
+
+
+# ═══════════════════════════════════════════════════════════
 #  HELPERS VISUAIS
 # ═══════════════════════════════════════════════════════════
 
@@ -2562,6 +3182,408 @@ class AbaForm(QWidget):
 
 
 # ═══════════════════════════════════════════════════════════
+#  BUSCAR NO BANCO: telas (configurar o Pluggy e conferir)
+# ═══════════════════════════════════════════════════════════
+
+_RE_ITEM_ID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+def _ids_do_texto(txt):
+    """Item IDs colados um por linha (ou separados por vírgula), sem repetir."""
+    vistos = []
+    for parte in re.split(r"[\s,;]+", txt or ""):
+        if parte and parte not in vistos:
+            vistos.append(parte)
+    return vistos
+
+
+class _EmSegundoPlano(QObject):
+    """Roda uma função fora da tela (a conversa com o Pluggy) e devolve o
+    resultado na tela, sem travar o programa enquanto espera."""
+    terminou = pyqtSignal(object)
+    falhou = pyqtSignal(str)
+
+    def rodar(self, fn):
+        def alvo():
+            try:
+                r = fn()
+            except ErroPluggy as e:
+                self.falhou.emit(str(e))
+            except Exception as e:
+                self.falhou.emit(f"Erro inesperado: {e}")
+            else:
+                self.terminou.emit(r)
+        threading.Thread(target=alvo, daemon=True).start()
+
+
+class _ComboSemRoda(QComboBox):
+    """Na tabela, a roda do mouse rola a tabela em vez de trocar a opção."""
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.setFocusPolicy(Qt.StrongFocus)
+
+    def wheelEvent(self, e):
+        if self.hasFocus():
+            super().wheelEvent(e)
+        else:
+            e.ignore()
+
+
+class DialogoPluggy(QDialog):
+    """Configura o acesso ao Pluggy: Client ID, Client Secret e os Item IDs."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Buscar no banco: configurar o Pluggy")
+        self.setMinimumWidth(640)
+        self._estado = pluggy_load()
+        self._nomes = {}
+        self._tarefa = None
+        lay = QVBoxLayout(self)
+        info = QLabel(
+            "O <b>Pluggy Passport</b> é grátis para ler as suas próprias contas pelo Open "
+            "Finance. Lá, em <b>Acesso via API</b>, escolha os bancos, clique em <b>Criar "
+            "acesso</b> e copie para cá o Client ID, o Client Secret e o Item ID de cada "
+            "banco. O passo a passo está no manual, na seção 4.4.")
+        info.setWordWrap(True)
+        lay.addWidget(info)
+        lay.addWidget(_btn("Abrir o Pluggy Passport", "#1565C0",
+                           lambda: QDesktopServices.openUrl(QUrl(PLUGGY_PASSPORT)), 200),
+                      0, Qt.AlignLeft)
+        form = QFormLayout()
+        form.setLabelAlignment(Qt.AlignRight)
+        self._cid = QLineEdit(self._estado.get("client_id", ""))
+        self._sec = QLineEdit()
+        self._sec.setEchoMode(QLineEdit.Password)
+        if self._estado.get("client_secret"):
+            self._sec.setPlaceholderText("já guardado (deixe em branco para manter)")
+        self._itens = QPlainTextEdit("\n".join(self._estado.get("itens") or []))
+        self._itens.setPlaceholderText("um Item ID por linha (um para cada banco)")
+        self._itens.setFixedHeight(self._itens.fontMetrics().lineSpacing() * 4 + 16)
+        form.addRow("Client ID:", self._cid)
+        form.addRow("Client Secret:", self._sec)
+        dica = QLabel("O Client Secret fica guardado com a proteção do Windows: só o seu "
+                      "usuário do Windows, neste computador, consegue abri-lo.")
+        dica.setWordWrap(True)
+        dica.setStyleSheet("color:#607d8b; font-size:11px;")
+        form.addRow("", dica)
+        form.addRow("Item IDs:", self._itens)
+        lay.addLayout(form)
+        self._resultado = QLabel("")
+        self._resultado.setWordWrap(True)
+        self._resultado.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        lay.addWidget(self._resultado)
+        bts = QHBoxLayout()
+        self._bt_apagar = _btn("Apagar estes dados", "#f44336", self._apagar, 150)
+        self._bt_apagar.setVisible(bool(self._estado.get("client_id")
+                                        or self._estado.get("client_secret")))
+        bts.addWidget(self._bt_apagar)
+        bts.addStretch()
+        self._bt_testar = _btn("Testar conexão", "#1565C0", self._testar, 140)
+        bts.addWidget(self._bt_testar)
+        bt_cancelar = QPushButton("Cancelar")
+        bt_cancelar.clicked.connect(self.reject)
+        bts.addWidget(bt_cancelar)
+        bts.addWidget(_btn("Salvar", "#4CAF50", self._salvar, 100))
+        lay.addLayout(bts)
+
+    def _mostrar(self, txt, cor):
+        self._resultado.setText(txt)
+        self._resultado.setStyleSheet(f"color:{cor};")
+        QTimer.singleShot(0, self.adjustSize)      # o texto pode ocupar mais linhas
+
+    def _ler_campos(self):
+        cid = self._cid.text().strip()
+        segredo = self._sec.text().strip()
+        itens = _ids_do_texto(self._itens.toPlainText())
+        erro = None
+        if not cid:
+            erro = "Cole o Client ID."
+        elif not segredo and not self._estado.get("client_secret"):
+            erro = "Cole o Client Secret."
+        elif not itens:
+            erro = "Cole o Item ID de pelo menos um banco."
+        elif cid in itens or (segredo and segredo in itens):
+            erro = ("Um dos Item IDs é igual ao Client ID ou ao Client Secret. O Item ID "
+                    "aparece embaixo de cada banco, em “Conexões na API”.")
+        if erro:
+            self._mostrar(erro, "#c62828")
+            return None
+        return cid, segredo, itens
+
+    def _testar(self):
+        campos = self._ler_campos()
+        if not campos:
+            return
+        cid, segredo, itens = campos
+        if not segredo:
+            try:
+                segredo = _segredo_guardado(self._estado)
+            except ErroPluggy as e:
+                self._mostrar(str(e), "#c62828")
+                return
+        self._bt_testar.setEnabled(False)
+        self._mostrar("Testando a conexão com o Pluggy…", "#1565C0")
+        self._tarefa = _EmSegundoPlano(self)
+        self._tarefa.terminou.connect(self._testou)
+        self._tarefa.falhou.connect(self._falhou)
+        estado = {"client_id": cid, "itens": itens}
+        self._tarefa.rodar(lambda: testar_pluggy(estado, segredo))
+
+    def _testou(self, resumo):
+        self._bt_testar.setEnabled(True)
+        partes, tudo_certo = [], True
+        for iid, banco, contas, certo in resumo:
+            tudo_certo &= certo
+            if certo and banco:
+                self._nomes[iid] = banco
+            partes.append(f"<b>{html_escape(banco or 'Item ID ' + iid)}</b>: {html_escape(contas)}")
+        if tudo_certo:
+            self._mostrar("Tudo certo! O programa consegue ler: " + "; ".join(partes)
+                          + ". Agora clique em <b>Salvar</b>.", "#1b5e20")
+        else:
+            self._mostrar("<br>".join(partes), "#c62828")
+
+    def _falhou(self, txt):
+        self._bt_testar.setEnabled(True)
+        self._mostrar(html_escape(txt), "#c62828")
+
+    def _salvar(self):
+        campos = self._ler_campos()
+        if not campos:
+            return
+        cid, segredo, itens = campos
+        estranhos = [i for i in itens if not _RE_ITEM_ID.match(i)]
+        if estranhos and QMessageBox.question(
+                self, "Conferir os Item IDs",
+                f"Este Item ID não está no formato de costume:\n{estranhos[0]}\n\n"
+                "Salvar assim mesmo?", QMessageBox.Yes | QMessageBox.No) != QMessageBox.Yes:
+            return
+        estado = pluggy_load()
+        estado["client_id"] = cid
+        if segredo:
+            try:
+                estado["client_secret"] = proteger_segredo(segredo)
+            except Exception as e:
+                QMessageBox.critical(self, "Erro",
+                                     f"Não consegui guardar o Client Secret protegido:\n{e}")
+                return
+        estado["itens"] = itens
+        nomes = {**(estado.get("nomes") or {}), **self._nomes}
+        estado["nomes"] = {i: n for i, n in nomes.items() if i in itens}
+        try:
+            pluggy_save(estado)
+        except OSError as e:
+            QMessageBox.critical(self, "Erro", f"Não consegui salvar a configuração:\n{e}")
+            return
+        self.accept()
+
+    def _apagar(self):
+        if QMessageBox.question(
+                self, "Apagar os dados do Pluggy",
+                "Apagar deste computador o Client ID, o Client Secret e os Item IDs?\n\n"
+                "Os lançamentos já gravados no programa continuam lá.",
+                QMessageBox.Yes | QMessageBox.No) != QMessageBox.Yes:
+            return
+        estado = pluggy_load()
+        for k in ("client_id", "client_secret", "itens", "nomes"):
+            estado.pop(k, None)
+        try:
+            pluggy_save(estado)
+        except OSError as e:
+            QMessageBox.critical(self, "Erro", f"Não consegui apagar:\n{e}")
+            return
+        self.accept()
+
+
+class DialogoConferirBanco(QDialog):
+    """Mostra o que veio do banco para a pessoa acertar as categorias e
+    escolher o que gravar."""
+    COLS = ["", "Data", "Banco", "Descrição", "Valor", "Categoria", "Sub-Categoria",
+            "Transação", "Observação"]
+
+    def __init__(self, linhas, avisos=(), parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Conferir os lançamentos do banco")
+        self._linhas = linhas
+        self._ids_cat = {nome: cid for cid, nome in listar_categorias()}
+        self._subs = {}
+        self._propagando = False
+        transacoes = [n for _, n in listar_transacoes()]
+        lay = QVBoxLayout(self)
+        n = len(linhas)
+        topo = QLabel(
+            f"<b>{'Chegou 1 lançamento novo' if n == 1 else f'Chegaram {n} lançamentos novos'}"
+            " do banco.</b> Confira a Categoria, a Sub-Categoria e a Transação, e desmarque o "
+            "que não quiser gravar. A Descrição também pode ser mudada (dois cliques nela).")
+        topo.setWordWrap(True)
+        lay.addWidget(topo)
+        for a in avisos:
+            lb = QLabel(a)
+            lb.setWordWrap(True)
+            lb.setStyleSheet("color:#e65100; font-weight:bold;")
+            lay.addWidget(lb)
+        t = self._tab = QTableWidget(n, len(self.COLS))
+        t.setHorizontalHeaderLabels(self.COLS)
+        t.verticalHeader().setVisible(False)
+        t.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
+        for i, ln in enumerate(linhas):
+            chk = QTableWidgetItem()
+            chk.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled)
+            chk.setCheckState(Qt.Checked if ln["marcado"] else Qt.Unchecked)
+            t.setItem(i, 0, chk)
+            for j, txt in ((1, ln["Data"]), (2, ln["Banco"])):
+                it = QTableWidgetItem(txt)
+                it.setFlags(Qt.ItemIsEnabled)
+                t.setItem(i, j, it)
+            it = QTableWidgetItem(ln["Descricao"])
+            it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsEditable)
+            it.setToolTip(ln["Descricao"])
+            t.setItem(i, 3, it)
+            it = QTableWidgetItem(fmt_valor(ln["Valor"]))
+            it.setFlags(Qt.ItemIsEnabled)
+            it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            it.setForeground(QBrush(cor_valor(ln["Valor"])))
+            t.setItem(i, 4, it)
+            cb_cat = _ComboSemRoda()
+            cb_cat.addItems([""] + list(self._ids_cat))
+            if ln["Categoria"] and cb_cat.findText(ln["Categoria"]) < 0:
+                cb_cat.addItem(ln["Categoria"])
+            cb_cat.setCurrentText(ln["Categoria"])
+            cb_sub = _ComboSemRoda()
+            self._encher_subs(cb_sub, ln["Categoria"], ln["Sub_Categoria"])
+            cb_tran = _ComboSemRoda()
+            cb_tran.addItems([""] + transacoes)
+            if ln["Transacao"] and cb_tran.findText(ln["Transacao"]) < 0:
+                cb_tran.addItem(ln["Transacao"])
+            cb_tran.setCurrentText(ln["Transacao"])
+            cb_cat.currentTextChanged.connect(lambda txt, i=i: self._mudou_categoria(i, txt))
+            cb_sub.currentTextChanged.connect(lambda txt, i=i: self._mudou_sub(i, txt))
+            t.setCellWidget(i, 5, cb_cat)
+            t.setCellWidget(i, 6, cb_sub)
+            t.setCellWidget(i, 7, cb_tran)
+            nota = ln["nota"] or (f"No banco: {ln['cat_banco']}" if ln["cat_banco"] else "")
+            it = QTableWidgetItem(nota)
+            it.setFlags(Qt.ItemIsEnabled)
+            it.setToolTip(nota)
+            if ln["nota"]:
+                it.setForeground(QBrush(QColor("#e65100")))
+            t.setItem(i, 8, it)
+        t.resizeColumnsToContents()
+        t.setColumnWidth(3, min(max(t.columnWidth(3), 220), 340))
+        for j in (5, 6, 7):
+            t.setColumnWidth(j, max(t.columnWidth(j), 130))
+        t.setColumnWidth(8, min(t.columnWidth(8), 240))
+        t.horizontalHeader().setStretchLastSection(True)
+        # do tamanho da tabela, sem passar da tela
+        largura = sum(t.columnWidth(j) for j in range(t.columnCount())) + 48
+        tela = QApplication.primaryScreen()
+        maximo = int(tela.availableGeometry().width() * 0.95) if tela else 1400
+        self.resize(max(900, min(largura, maximo)), 640)
+        t.itemChanged.connect(lambda *_: self._contar())
+        lay.addWidget(t, 1)
+        baixo = QHBoxLayout()
+        bt_todos = QPushButton("Marcar todos")
+        bt_todos.clicked.connect(lambda: self._marcar_todos(True))
+        bt_nenhum = QPushButton("Desmarcar todos")
+        bt_nenhum.clicked.connect(lambda: self._marcar_todos(False))
+        self._contador = QLabel()
+        baixo.addWidget(bt_todos)
+        baixo.addWidget(bt_nenhum)
+        baixo.addSpacing(12)
+        baixo.addWidget(self._contador, 1)
+        bt_cancelar = QPushButton("Cancelar")
+        bt_cancelar.clicked.connect(self.reject)
+        baixo.addWidget(bt_cancelar)
+        self._bt_gravar = _btn("Gravar os marcados", "#4CAF50", self._gravar, 170)
+        baixo.addWidget(self._bt_gravar)
+        lay.addLayout(baixo)
+        obs = QLabel("O que ficar desmarcado não volta na próxima busca, a não ser que você "
+                     "marque “Mostrar de novo os que deixei de fora”, na aba Importar.")
+        obs.setWordWrap(True)
+        obs.setStyleSheet("color:#607d8b; font-size:11px;")
+        lay.addWidget(obs)
+        self._contar()
+
+    def _encher_subs(self, cb, categoria, atual=""):
+        if categoria not in self._subs:
+            cid = self._ids_cat.get(categoria)
+            self._subs[categoria] = [nome for _, nome in listar_subcategorias(cid)] if cid else []
+        cb.blockSignals(True)
+        cb.clear()
+        cb.addItems([""] + self._subs[categoria])
+        if atual and cb.findText(atual) < 0:
+            cb.addItem(atual)
+        cb.setCurrentText(atual or "")
+        cb.blockSignals(False)
+
+    def _mudou_categoria(self, i, txt):
+        self._encher_subs(self._tab.cellWidget(i, 6), txt)
+        if self._propagando or not txt:
+            return
+        # os outros lançamentos iguais (mesma descrição) ainda sem categoria vão junto
+        self._propagando = True
+        try:
+            for k, ln in enumerate(self._linhas):
+                cb = self._tab.cellWidget(k, 5)
+                if k != i and ln["chave"] == self._linhas[i]["chave"] and not cb.currentText():
+                    cb.setCurrentText(txt)
+        finally:
+            self._propagando = False
+
+    def _mudou_sub(self, i, txt):
+        if self._propagando or not txt:
+            return
+        cat = self._tab.cellWidget(i, 5).currentText()
+        self._propagando = True
+        try:
+            for k, ln in enumerate(self._linhas):
+                if (k != i and ln["chave"] == self._linhas[i]["chave"]
+                        and self._tab.cellWidget(k, 5).currentText() == cat
+                        and not self._tab.cellWidget(k, 6).currentText()):
+                    self._tab.cellWidget(k, 6).setCurrentText(txt)
+        finally:
+            self._propagando = False
+
+    def _marcado(self, i):
+        return self._tab.item(i, 0).checkState() == Qt.Checked
+
+    def _marcar_todos(self, sim):
+        for i in range(self._tab.rowCount()):
+            self._tab.item(i, 0).setCheckState(Qt.Checked if sim else Qt.Unchecked)
+
+    def _contar(self):
+        marcados = [i for i in range(self._tab.rowCount()) if self._marcado(i)]
+        soma = sum(self._linhas[i]["Valor"] for i in marcados)
+        self._contador.setText(f"{len(marcados)} de {len(self._linhas)} marcados · "
+                               f"soma dos marcados: {fmt_valor(round(soma, 2))}")
+
+    def _linha(self, i):
+        ln = dict(self._linhas[i])
+        ln["Descricao"] = self._tab.item(i, 3).text().strip()
+        ln["Categoria"] = self._tab.cellWidget(i, 5).currentText()
+        ln["Sub_Categoria"] = self._tab.cellWidget(i, 6).currentText()
+        ln["Transacao"] = self._tab.cellWidget(i, 7).currentText()
+        return ln
+
+    def marcadas(self):
+        return [self._linha(i) for i in range(self._tab.rowCount()) if self._marcado(i)]
+
+    def desmarcadas(self):
+        return [self._linha(i) for i in range(self._tab.rowCount()) if not self._marcado(i)]
+
+    def _gravar(self):
+        if not any(self._marcado(i) for i in range(self._tab.rowCount())):
+            if QMessageBox.question(
+                    self, "Nenhum marcado",
+                    "Nenhum lançamento está marcado. Deixar todos de fora?",
+                    QMessageBox.Yes | QMessageBox.No) != QMessageBox.Yes:
+                return
+        self.accept()
+
+
+# ═══════════════════════════════════════════════════════════
 #  ABA IMPORTAÇÃO
 # ═══════════════════════════════════════════════════════════
 
@@ -2673,6 +3695,9 @@ class AbaImport(QWidget):
         self._status.setAlignment(Qt.AlignCenter)
         root.addWidget(self._status)
 
+        # ── buscar no banco (Pluggy) ──────────────────────
+        self._montar_banco(root)
+
         # ── preview (preenche espaço restante) ────────────
         grp_prev = QGroupBox("Pré-visualização (20 primeiras linhas)")
         lay_prev = QVBoxLayout(grp_prev)
@@ -2682,6 +3707,120 @@ class AbaImport(QWidget):
         self._preview.verticalHeader().setVisible(False)
         lay_prev.addWidget(self._preview)
         root.addWidget(grp_prev, 1)
+
+    # ── buscar no banco (Pluggy) ──────────────────────────
+    def _montar_banco(self, root):
+        grp = QGroupBox("Buscar no banco (Open Finance pelo Pluggy)")
+        lay = QVBoxLayout(grp)
+        l1 = QHBoxLayout()
+        self._lbl_bancos = QLabel()
+        self._lbl_bancos.setWordWrap(True)
+        l1.addWidget(self._lbl_bancos, 1)
+        bt_cfg = QPushButton("Configurar…")
+        bt_cfg.clicked.connect(self._configurar_pluggy)
+        l1.addWidget(bt_cfg)
+        l1.addSpacing(10)
+        l1.addWidget(QLabel("Trazer a partir de:"))
+        self._desde = QDateEdit()
+        self._desde.setCalendarPopup(True)
+        self._desde.setDisplayFormat("dd/MM/yyyy")
+        l1.addWidget(self._desde)
+        self._btn_buscar = _btn("Buscar no banco", "#1565C0", self._buscar_no_banco, 150)
+        l1.addWidget(self._btn_buscar)
+        lay.addLayout(l1)
+        l2 = QHBoxLayout()
+        self._status_banco = QLabel("")
+        self._status_banco.setWordWrap(True)
+        l2.addWidget(self._status_banco, 1)
+        self._chk_de_novo = QCheckBox("Mostrar de novo os que deixei de fora")
+        l2.addWidget(self._chk_de_novo)
+        lay.addLayout(l2)
+        root.addWidget(grp)
+        self._tarefa_banco = None
+        self._atualizar_banco()
+
+    def _mostrar_banco(self, txt, cor="#424242"):
+        self._status_banco.setText(txt)
+        self._status_banco.setStyleSheet(f"color:{cor};")
+
+    def _atualizar_banco(self, nova_data=True):
+        estado = pluggy_load()
+        if pluggy_configurado(estado):
+            nomes = estado.get("nomes") or {}
+            lista = [nomes.get(i) or f"conexão {i[:8]}…" for i in estado["itens"]]
+            self._lbl_bancos.setText("Bancos: <b>" + html_escape(", ".join(lista)) + "</b>")
+        else:
+            self._lbl_bancos.setText("Traz os lançamentos direto do seu banco. "
+                                     "Para começar, clique em <b>Configurar…</b>")
+        self._desde.setMaximumDate(QDate.currentDate())
+        if nova_data:
+            d = data_inicial_sugerida(estado)
+            self._desde.setDate(QDate(d.year, d.month, d.day))
+        quando = estado.get("ultima_busca_em")
+        self._mostrar_banco(f"Última busca: {quando}." if quando else "", "#607d8b")
+
+    def _configurar_pluggy(self):
+        dlg = DialogoPluggy(self)
+        if dlg.exec_() != QDialog.Accepted:
+            return
+        self._atualizar_banco()
+        if pluggy_configurado(pluggy_load()):
+            self._mostrar_banco("Pronto! Agora é só clicar em Buscar no banco.", "#1b5e20")
+
+    def _buscar_no_banco(self):
+        estado = pluggy_load()
+        if not pluggy_configurado(estado):
+            self._configurar_pluggy()
+            return
+        q = self._desde.date()
+        desde = datetime.date(q.year(), q.month(), q.day())
+        self._btn_buscar.setEnabled(False)
+        self._mostrar_banco("Buscando no Pluggy…", "#1565C0")
+        self._tarefa_banco = _EmSegundoPlano(self)
+        self._tarefa_banco.terminou.connect(lambda r: self._chegou_do_banco(r, desde))
+        self._tarefa_banco.falhou.connect(self._falhou_banco)
+        self._tarefa_banco.rodar(lambda: buscar_no_pluggy(estado, desde))
+
+    def _falhou_banco(self, txt):
+        self._btn_buscar.setEnabled(True)
+        self._mostrar_banco(txt, "#c62828")
+
+    def _chegou_do_banco(self, resultado, desde):
+        self._btn_buscar.setEnabled(True)
+        linhas, avisos, nomes = resultado
+        estado = pluggy_load()
+        estado["nomes"] = {**(estado.get("nomes") or {}), **nomes}
+        estado["ultima_busca"] = datetime.date.today().isoformat()
+        estado["ultima_busca_em"] = f"{datetime.datetime.now():%d/%m/%Y às %H:%M}"
+        try:
+            pluggy_save(estado)
+        except OSError:
+            pass
+        prep = preparar_conferencia(linhas, estado, self._chk_de_novo.isChecked())
+        self._atualizar_banco(nova_data=False)     # a data escolhida fica até gravar
+        if not prep:
+            msg = f"Nenhum lançamento novo desde {desde:%d/%m/%Y}."
+            self._mostrar_banco(" ".join([msg] + avisos), "#e65100" if avisos else "#1b5e20")
+            return
+        dlg = DialogoConferirBanco(prep, avisos, self)
+        if dlg.exec_() != QDialog.Accepted:
+            self._mostrar_banco("Nada foi gravado. Os lançamentos voltam na próxima busca.",
+                                "#607d8b")
+            return
+        marcadas, desmarcadas = dlg.marcadas(), dlg.desmarcadas()
+        try:
+            n = gravar_do_banco(marcadas, desmarcadas, estado)
+        except Exception as e:
+            self._mostrar_banco(f"Erro ao gravar: {e}", "#c62828")
+            return
+        self._aba_form.refresh()
+        self._atualizar_banco()
+        msg = (f"{n} lançamento{'s' if n != 1 else ''} do banco "
+               f"gravado{'s' if n != 1 else ''}")
+        if desmarcadas:
+            msg += f"; {len(desmarcadas)} ficou de fora" if len(desmarcadas) == 1 else \
+                f"; {len(desmarcadas)} ficaram de fora"
+        self._mostrar_banco(msg + ".", "#1b5e20")
 
     def _baixar_modelo(self):
         if not OPENPYXL_OK:
