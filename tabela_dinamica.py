@@ -1998,15 +1998,29 @@ def preparar_conferencia(linhas, estado, incluir_ignorados=False):
     finally:
         con.close()
 
+    # o que já foi gravado antes tem o seu lançamento no programa (mesmo dia e
+    # valor); se não tem mais, foi apagado (ou mudado) e volta para conferir
+    sumidos = set()
+    for ln in linhas:
+        if ln["id"] in gravados and ln["id"] not in ignorados:
+            iguais = ja_tem.get((ln["Data"][:10], round(ln["Valor"], 2)))
+            if iguais:
+                k = next((k for k, r in enumerate(iguais)
+                          if _chave_descricao(r[3]) == ln["chave"]), 0)
+                iguais.pop(k)
+            else:
+                sumidos.add(ln["id"])
+
     # 1ª passada: o que bate (dia e valor) com o que já está lançado
     novas, viu_chave, viu_cat, viu_tran = [], {}, {}, {}
     for ln in linhas:
-        if ln["id"] in gravados or ln["id"] in ignorados:
+        if ln["id"] in ignorados or (ln["id"] in gravados and ln["id"] not in sumidos):
             continue
         ln = dict(ln)
         ln["tran_banco"] = ln["Transacao"]
         ln["par"], ln["ja_lancado"] = None, ""
-        iguais = ja_tem.get((ln["Data"][:10], round(ln["Valor"], 2)))
+        ln["sumiu"] = ln["id"] in sumidos
+        iguais = None if ln["sumiu"] else ja_tem.get((ln["Data"][:10], round(ln["Valor"], 2)))
         if iguais:
             i = next((k for k, r in enumerate(iguais) if r[0]), 0)  # de preferência um com categoria
             c, sc, t, desc = iguais.pop(i)
@@ -2049,15 +2063,23 @@ def preparar_conferencia(linhas, estado, incluir_ignorados=False):
             ln["fatura"] = True
         elif ln["chave"] in fatura_nao:
             ln["fatura"] = False
-        ln["marcado"] = not ((ln["fatura"] and tirar_fatura) or ln["par"])
+        ln["marcado"] = _sugerido(ln, tirar_fatura)
         ln["nota"] = _nota_conferencia(ln)
         saida.append(ln)
     return saida
 
 
+def _sugerido(ln, tirar_fatura=True) -> bool:
+    """Se a linha vem marcada: não, se parece já lançada, se foi apagada do
+    programa depois de gravada, ou se é pagamento de fatura (com a opção ligada)."""
+    return not ((ln.get("fatura") and tirar_fatura) or ln.get("par") or ln.get("sumiu"))
+
+
 def _nota_conferencia(ln) -> str:
-    """O aviso da coluna Observação: já lançado e/ou pagamento de fatura."""
+    """O aviso da coluna Observação: já lançado, apagado e/ou pagamento de fatura."""
     nota = "Pagamento da fatura do cartão" if ln.get("fatura") else ""
+    if ln.get("sumiu"):
+        nota = "Apagado do programa depois de gravado" + (f"; {nota}" if nota else "")
     if ln.get("par"):
         quem = " ".join((ln.get("ja_lancado") or "").split())
         nota = (f"Parece já lançado: {quem}" if quem else "Parece já lançado") + \
@@ -2120,6 +2142,7 @@ def gravar_do_banco(marcadas, desmarcadas, estado) -> int:
                                       ln.get("Transacao") or ""]
     for ln in desmarcadas:
         ignorados[ln["id"]] = hoje
+        gravados.pop(ln["id"], None)    # apagado do programa e deixado de fora
     fatura_sim = estado.setdefault("fatura_sim", {})
     fatura_nao = estado.setdefault("fatura_nao", {})
     for ln in list(marcadas) + list(desmarcadas):
@@ -3778,6 +3801,10 @@ class DialogoConferirBanco(QDialog):
                     + (f": {' '.join(ln['ja_lancado'].split())}" if ln.get("ja_lancado") else "")
                     + ". Por isso este veio desmarcado, com as categorias daquele."
                     " Se for outro gasto, é só marcar.")
+        elif ln.get("sumiu"):
+            dica = ("Este lançamento já tinha sido gravado, mas não está mais no programa "
+                    "(foi apagado, ou a data ou o valor foram mudados na aba Dados). "
+                    "Marque para gravar de novo.")
         elif ln.get("fatura"):
             dica = ("Pagamento da fatura do cartão: as compras do cartão já vêm uma a uma. "
                     "Se não for, use o botão direito > Não é pagamento de fatura.")
@@ -3798,10 +3825,8 @@ class DialogoConferirBanco(QDialog):
                 ln["fatura"], ln["fatura_mudou"] = sim, True
                 ln["nota"] = _nota_conferencia(ln)
                 self._mostrar_obs(k)
-                if sim and tirar:
-                    self._tab.item(k, 0).setCheckState(Qt.Unchecked)
-                elif not sim and not ln.get("par"):
-                    self._tab.item(k, 0).setCheckState(Qt.Checked)
+                self._tab.item(k, 0).setCheckState(
+                    Qt.Checked if _sugerido(ln, tirar) else Qt.Unchecked)
         finally:
             self._em_lote = False
         if sim:
@@ -3813,8 +3838,8 @@ class DialogoConferirBanco(QDialog):
         self._em_lote = True
         try:
             for k in faturas:
-                marcar = not tirar and not self._linhas[k].get("par")
-                self._tab.item(k, 0).setCheckState(Qt.Checked if marcar else Qt.Unchecked)
+                self._tab.item(k, 0).setCheckState(
+                    Qt.Checked if _sugerido(self._linhas[k], tirar) else Qt.Unchecked)
         finally:
             self._em_lote = False
         self._contar()
@@ -3835,7 +3860,7 @@ class DialogoConferirBanco(QDialog):
                 dentro = bool(d) and (d.year, d.month) == alvo
                 if dentro and primeira is None:
                     primeira = i
-                sugerido = not ((ln.get("fatura") and self._chk_fatura.isChecked()) or ln.get("par"))
+                sugerido = _sugerido(ln, self._chk_fatura.isChecked())
                 self._tab.item(i, 0).setCheckState(
                     Qt.Checked if dentro and sugerido else Qt.Unchecked)
         finally:
