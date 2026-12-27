@@ -1568,11 +1568,12 @@ class ClientePluggy:
         msg = str(info.get("message") or "").strip()
         if caminho == "auth":
             if "EXPIRED" in cod:
-                return ("O Client Secret venceu. No Pluggy Passport (Acesso via API), crie um "
-                        "novo acesso e cole aqui o novo Client ID e o novo Client Secret.")
+                return ("O Client Secret venceu. No Pluggy Passport (Acesso via API), clique "
+                        "em Gerar novo secret e cole o novo Client Secret em Configurar….")
             if codigo in (400, 401, 403):
                 return ("O Pluggy não aceitou o Client ID ou o Client Secret. Confira se "
-                        "copiou os dois certinho.")
+                        "copiou os dois certinho, do mesmo acesso (Pluggy Passport, Acesso via "
+                        "API). Se não tiver mais o Client Secret, clique lá em Gerar novo secret.")
         if codigo == 401:
             return "O Pluggy recusou a chave de acesso. Tente buscar de novo."
         if codigo == 403:
@@ -1836,6 +1837,11 @@ def _segredo_guardado(estado):
                          "cole de novo.") from None
 
 
+_SEM_CONTAS = ("nenhuma conta. Confira se o Client ID e o Client Secret são os que aparecem "
+               "no Pluggy Passport, em Acesso via API: os do painel de desenvolvedor do Pluggy "
+               "não enxergam as conexões do Passport.")
+
+
 def testar_pluggy(estado: dict, segredo: str):
     """(fora da tela) Confere o acesso: para cada Item ID, o banco e as contas.
     Devolve [(item_id, banco, contas ou o erro, deu_certo)]."""
@@ -1859,7 +1865,7 @@ def testar_pluggy(estado: dict, segredo: str):
         nomes = [_nome_banco(info, c, contas) for c in contas]
         banco = str((info.get("connector") or {}).get("name") or "").strip() or \
             (nomes[0] if nomes else "")
-        resumo.append((iid, banco, ", ".join(nomes) if nomes else "nenhuma conta", bool(nomes)))
+        resumo.append((iid, banco, ", ".join(nomes) if nomes else _SEM_CONTAS, bool(nomes)))
     return resumo
 
 
@@ -1892,7 +1898,7 @@ def buscar_no_pluggy(estado: dict, desde: datetime.date, segredo=None):
             contas = cli.contas(iid)
             if not contas:
                 avisos.append(f"{rotulo}: o Pluggy não mostrou nenhuma conta nesta conexão "
-                              f"(Item ID {iid}).")
+                              f"(Item ID {iid}). Confira em Configurar… > Testar conexão.")
             for conta in contas:
                 nome = _nome_banco(info, conta, contas)
                 nomes.setdefault(iid, banco or nome)
@@ -1926,47 +1932,123 @@ def _mapa_descricoes(con):
     return mapa
 
 
+def _nome_parecido(txt) -> str:
+    """Para comparar nomes de categoria: sem acento, sem pontuação e sem o
+    plural ("Restaurantes" e "restaurante" ficam iguais)."""
+    palavras = re.sub(r"[^a-z]+", " ", _sem_acento(txt or "").casefold()).split()
+    return " ".join(p[:-1] if len(p) > 3 and p.endswith("s") else p for p in palavras)
+
+
+def _mapa_nomes_categorias(con):
+    """Nome (parecido) -> (Categoria, Sub-Categoria) cadastrada, para usar a
+    categoria do banco quando ela tem o mesmo nome de uma sua. A Sub-Categoria
+    vale mais; se o nome existe em mais de uma Categoria, fica a mais usada."""
+    uso = Counter((c or "", s or "") for c, s in con.execute(
+        "SELECT Categoria, Sub_Categoria FROM registros WHERE Ano != 1900"))
+    subs = {}
+    for sub, cat in con.execute(
+            "SELECT s.nome, c.nome FROM subcategorias s JOIN categorias c ON c.id = s.categoria_id"):
+        if _nome_parecido(sub):
+            subs.setdefault(_nome_parecido(sub), []).append((cat, sub))
+    mapa = {k: max(v, key=lambda o: uso[o]) for k, v in subs.items()}
+    for (cat,) in con.execute("SELECT nome FROM categorias"):
+        if _nome_parecido(cat):
+            mapa.setdefault(_nome_parecido(cat), (cat, ""))
+    return mapa
+
+
+def _o_mais_comum(contagem, minimo=0.6):
+    """O valor mais frequente, se ele for a maioria clara; senão None."""
+    if not contagem:
+        return None
+    valor, n = contagem.most_common(1)[0]
+    return valor if n / sum(contagem.values()) >= minimo else None
+
+
 def preparar_conferencia(linhas, estado, incluir_ignorados=False):
     """Tira o que já foi trazido antes e sugere Categoria, Sub-Categoria e
-    Transação. Vem desmarcado o que parece repetido ou é pagamento de fatura."""
+    Transação. Vem desmarcado o que parece repetido ou é pagamento de fatura.
+
+    O que já está no programa ensina: um lançamento do banco com o mesmo dia e
+    valor de um que já está lançado (vindo de uma planilha, por exemplo) é o
+    mesmo gasto, e a Categoria que você deu a ele vale para a mesma descrição
+    e para a mesma categoria do banco nos outros lançamentos."""
     gravados = estado.get("gravados") or {}
     ignorados = {} if incluir_ignorados else (estado.get("ignorados") or {})
     aprendido = estado.get("aprendido") or {}
     aprendido_cat = estado.get("aprendido_cat") or {}
+    aprendido_tran = estado.get("aprendido_tran") or {}
     con = conectar()
     try:
         por_desc = _mapa_descricoes(con)
-        ja_tem = Counter((str(d or "")[:10], round(v or 0.0, 2)) for d, v in con.execute(
-            "SELECT Data, Valor FROM registros WHERE Ano != 1900"))
+        nomes_cat = _mapa_nomes_categorias(con)
+        ja_tem = {}
+        for d, v, c, sc, t, desc in con.execute(
+                "SELECT Data, Valor, Categoria, Sub_Categoria, Transacao, Descricao "
+                "FROM registros WHERE Ano != 1900 ORDER BY id DESC"):
+            ja_tem.setdefault((str(d or "")[:10], round(v or 0.0, 2)), []).append(
+                (c or "", sc or "", t or "", desc or ""))
         cadastradas = {}
         for (nome,) in con.execute("SELECT nome FROM transacoes"):
             cadastradas[_sem_acento(nome).casefold()] = nome
     finally:
         con.close()
-    saida = []
+
+    # 1ª passada: o que bate (dia e valor) com o que já está lançado
+    novas, viu_chave, viu_cat, viu_tran = [], {}, {}, {}
     for ln in linhas:
         if ln["id"] in gravados or ln["id"] in ignorados:
             continue
         ln = dict(ln)
+        ln["tran_banco"] = ln["Transacao"]
+        ln["par"], ln["ja_lancado"] = None, ""
+        iguais = ja_tem.get((ln["Data"][:10], round(ln["Valor"], 2)))
+        if iguais:
+            i = next((k for k, r in enumerate(iguais) if r[0]), 0)  # de preferência um com categoria
+            c, sc, t, desc = iguais.pop(i)
+            ln["par"], ln["ja_lancado"] = [c, sc, t], desc
+            if c:
+                viu_chave.setdefault(ln["chave"], Counter())[(c, sc, t)] += 1
+                if ln["cat_banco"]:
+                    viu_cat.setdefault(ln["cat_banco"], Counter())[(c, sc)] += 1
+            if t and ln["tran_banco"]:
+                viu_tran.setdefault(_sem_acento(ln["tran_banco"]).casefold(), Counter())[t] += 1
+        novas.append(ln)
+    viu_chave = {k: _o_mais_comum(v, 0) for k, v in viu_chave.items()}
+    viu_cat = {k: _o_mais_comum(v) for k, v in viu_cat.items() if _o_mais_comum(v)}
+    viu_tran = {k: _o_mais_comum(v) for k, v in viu_tran.items() if _o_mais_comum(v)}
+
+    # 2ª passada: as sugestões
+    saida = []
+    for ln in novas:
         cat, sub, tran = "", "", ""
-        if ln["chave"] in aprendido:
+        if ln["par"]:
+            cat, sub, tran = ln["par"]
+        elif ln["chave"] in aprendido:
             cat, sub, tran = (list(aprendido[ln["chave"]]) + ["", "", ""])[:3]
+        elif ln["chave"] in viu_chave:
+            cat, sub, _ = viu_chave[ln["chave"]]
         elif ln["chave"] in por_desc:
-            cat, sub, tran = por_desc[ln["chave"]]
-            tran = ""                    # a do banco (Pix, Boleto...) é mais certa
+            cat, sub, _ = por_desc[ln["chave"]]   # a Transação do banco (Pix, Boleto...) é mais certa
         elif ln["cat_banco"] in aprendido_cat:
             cat, sub = (list(aprendido_cat[ln["cat_banco"]]) + ["", ""])[:2]
-        sugerida = tran or ln["Transacao"]
-        ln["Categoria"], ln["Sub_Categoria"] = cat, sub
-        ln["Transacao"] = cadastradas.get(_sem_acento(sugerida).casefold(), sugerida)
+        elif ln["cat_banco"] in viu_cat:
+            cat, sub = viu_cat[ln["cat_banco"]]
+        elif _nome_parecido(ln["cat_banco"]) in nomes_cat:
+            cat, sub = nomes_cat[_nome_parecido(ln["cat_banco"])]
+        if not tran:
+            nb = _sem_acento(ln["tran_banco"]).casefold()
+            tran = (aprendido_tran.get(nb) or viu_tran.get(nb)
+                    or cadastradas.get(nb, ln["tran_banco"]))
+        ln["Categoria"], ln["Sub_Categoria"], ln["Transacao"] = cat, sub, tran
         marcado, nota = True, ""
         if ln["fatura"]:
             marcado, nota = False, "Pagamento da fatura do cartão"
-        chave_dup = (ln["Data"][:10], round(ln["Valor"], 2))
-        if ja_tem[chave_dup] > 0:
-            ja_tem[chave_dup] -= 1
+        if ln["par"]:
             marcado = False
-            nota = "Parece que já está lançado (mesmo dia e valor)" + (f"; {nota}" if nota else "")
+            quem = " ".join(ln["ja_lancado"].split())
+            nota = (f"Parece já lançado: {quem}" if quem else "Parece já lançado") + \
+                (f"; {nota}" if nota else "")
         ln["marcado"], ln["nota"] = marcado, nota
         saida.append(ln)
     return saida
@@ -1995,14 +2077,36 @@ def gravar_do_banco(marcadas, desmarcadas, estado) -> int:
     ignorados = estado.setdefault("ignorados", {})
     aprendido = estado.setdefault("aprendido", {})
     aprendido_cat = estado.setdefault("aprendido_cat", {})
+    aprendido_tran = estado.setdefault("aprendido_tran", {})
+    # o que bateu com um lançamento que já estava no programa ensina as suas categorias
+    por_cat, por_tran = {}, {}
+    for ln in desmarcadas:
+        c, sc, t = (list(ln.get("par") or []) + ["", "", ""])[:3]
+        if c:
+            aprendido.setdefault(ln["chave"], [c, sc, t])
+            if ln.get("cat_banco"):
+                por_cat.setdefault(ln["cat_banco"], Counter())[(c, sc)] += 1
+        if t and ln.get("tran_banco"):
+            por_tran.setdefault(_sem_acento(ln["tran_banco"]).casefold(), Counter())[t] += 1
+    for ln in marcadas:
+        if ln.get("Categoria") and ln.get("cat_banco"):
+            por_cat.setdefault(ln["cat_banco"], Counter())[
+                (ln["Categoria"], ln.get("Sub_Categoria") or "")] += 1
+        if ln.get("Transacao") and ln.get("tran_banco"):
+            por_tran.setdefault(_sem_acento(ln["tran_banco"]).casefold(), Counter())[
+                ln["Transacao"]] += 1
+    for k, cont in por_cat.items():
+        if _o_mais_comum(cont):
+            aprendido_cat[k] = list(_o_mais_comum(cont))
+    for k, cont in por_tran.items():
+        if _o_mais_comum(cont):
+            aprendido_tran[k] = _o_mais_comum(cont)
     for ln in marcadas:
         gravados[ln["id"]] = hoje
         ignorados.pop(ln["id"], None)
         if ln.get("Categoria"):
             aprendido[ln["chave"]] = [ln["Categoria"], ln.get("Sub_Categoria") or "",
                                       ln.get("Transacao") or ""]
-            if ln.get("cat_banco"):
-                aprendido_cat[ln["cat_banco"]] = [ln["Categoria"], ln.get("Sub_Categoria") or ""]
     for ln in desmarcadas:
         ignorados[ln["id"]] = hoje
     limite = (datetime.date.today() - datetime.timedelta(days=_PLUGGY_GUARDA_DIAS)).isoformat()
@@ -2015,7 +2119,8 @@ def gravar_do_banco(marcadas, desmarcadas, estado) -> int:
 
 def data_inicial_sugerida(estado) -> datetime.date:
     """De onde buscar: uma semana antes da última busca (o banco às vezes
-    demora a lançar); na primeira vez, o dia seguinte ao último lançamento."""
+    demora a lançar); na primeira vez, um mês antes do último lançamento (o que
+    já está lançado vem desmarcado e ensina as suas categorias)."""
     hoje = datetime.date.today()
     minimo = hoje - datetime.timedelta(days=365)
     try:
@@ -2031,7 +2136,7 @@ def data_inicial_sugerida(estado) -> datetime.date:
         con.close()
     passadas = [d.date() for d in datas if d and d.date() <= hoje]
     if passadas:
-        return max(min(max(passadas) + datetime.timedelta(days=1), hoje), minimo)
+        return max(min(max(passadas) - datetime.timedelta(days=30), hoje), minimo)
     return hoje.replace(day=1)
 
 
@@ -3466,7 +3571,13 @@ class DialogoConferirBanco(QDialog):
             nota = ln["nota"] or (f"No banco: {ln['cat_banco']}" if ln["cat_banco"] else "")
             it = QTableWidgetItem(nota)
             it.setFlags(Qt.ItemIsEnabled)
-            it.setToolTip(nota)
+            dica = nota
+            if ln.get("par"):
+                dica = ("Já existe no programa um lançamento com o mesmo dia e valor"
+                        + (f": {' '.join(ln['ja_lancado'].split())}" if ln.get("ja_lancado") else "")
+                        + ". Por isso este veio desmarcado, com as categorias daquele."
+                        " Se for outro gasto, é só marcar.")
+            it.setToolTip(dica)
             if ln["nota"]:
                 it.setForeground(QBrush(QColor("#e65100")))
             t.setItem(i, 8, it)
@@ -3474,7 +3585,7 @@ class DialogoConferirBanco(QDialog):
         t.setColumnWidth(3, min(max(t.columnWidth(3), 220), 340))
         for j in (5, 6, 7):
             t.setColumnWidth(j, max(t.columnWidth(j), 130))
-        t.setColumnWidth(8, min(t.columnWidth(8), 240))
+        t.setColumnWidth(8, min(t.columnWidth(8), 300))
         t.horizontalHeader().setStretchLastSection(True)
         # do tamanho da tabela, sem passar da tela
         largura = sum(t.columnWidth(j) for j in range(t.columnCount())) + 48
@@ -3539,10 +3650,13 @@ class DialogoConferirBanco(QDialog):
         self._propagando = True
         try:
             for k, ln in enumerate(self._linhas):
-                if (k != i and ln["chave"] == self._linhas[i]["chave"]
-                        and self._tab.cellWidget(k, 5).currentText() == cat
-                        and not self._tab.cellWidget(k, 6).currentText()):
-                    self._tab.cellWidget(k, 6).setCurrentText(txt)
+                if k == i or ln["chave"] != self._linhas[i]["chave"]:
+                    continue
+                cb_cat, cb_sub = self._tab.cellWidget(k, 5), self._tab.cellWidget(k, 6)
+                if not cb_cat.currentText():        # ainda sem categoria: vai a dupla toda
+                    cb_cat.setCurrentText(cat)
+                if cb_cat.currentText() == cat and not cb_sub.currentText():
+                    cb_sub.setCurrentText(txt)
         finally:
             self._propagando = False
 
@@ -3802,7 +3916,14 @@ class AbaImport(QWidget):
             msg = f"Nenhum lançamento novo desde {desde:%d/%m/%Y}."
             self._mostrar_banco(" ".join([msg] + avisos), "#e65100" if avisos else "#1b5e20")
             return
-        dlg = DialogoConferirBanco(prep, avisos, self)
+        if len(prep) > 300:
+            self._mostrar_banco(f"Montando a conferência de {len(prep)} lançamentos…", "#1565C0")
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            QApplication.processEvents()
+            dlg = DialogoConferirBanco(prep, avisos, self)
+        finally:
+            QApplication.restoreOverrideCursor()
         if dlg.exec_() != QDialog.Accepted:
             self._mostrar_banco("Nada foi gravado. Os lançamentos voltam na próxima busca.",
                                 "#607d8b")

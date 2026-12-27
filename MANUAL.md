@@ -207,7 +207,7 @@ Em vez de baixar o extrato e importar, o programa pode **buscar os lançamentos 
 
 1. **Conecte os bancos no Pluggy Passport.** Entre em [passport.pluggy.ai](https://passport.pluggy.ai/connections) e, na **Carteira**, conecte cada banco: o Pluggy pede o seu CPF e manda você autorizar no app ou no site do banco. Lá você escolhe o que compartilhar — para o programa, basta a **conta corrente** (e o **cartão de crédito**, se quiser trazer as compras dele).
 2. **Crie o acesso pela API.** Ainda no Passport, abra **Acesso via API** (o botão **Abrir o Pluggy Passport**, no programa, já vai direto para lá). Confirme o CPF se ele pedir, crie uma **equipe pessoal** (ou escolha uma que seja sua), marque os bancos e clique em **Criar acesso**.
-3. **Copie os códigos.** Aparecem o **Client ID** e o **Client Secret**. ⚠️ O Client Secret aparece **uma vez só**: copie na hora. Depois, em **Conexões na API**, procure o status **Disponível na API** e copie o **Item ID** (`itemId`) que aparece embaixo de cada banco. Os IDs da Carteira não servem: tem de ser o de **Conexões na API**.
+3. **Copie os códigos.** Aparecem o **Client ID** e o **Client Secret**. ⚠️ O Client Secret aparece **uma vez só**: copie na hora (se perder, o botão **Gerar novo secret** faz outro). Use estes, e não os do painel de desenvolvedor do Pluggy, se você também criou uma conta lá. Depois, em **Conexões na API**, procure o status **Disponível na API** e copie o **Item ID** (`itemId`) que aparece embaixo de cada banco. Os IDs da Carteira não servem: tem de ser o de **Conexões na API**.
 4. **Cole no programa.** Na aba **Importar**, no quadro **Buscar no banco**, clique em **Configurar…**, cole o Client ID, o Client Secret e os Item IDs (um por linha) e clique em **Testar conexão**. Se aparecer *"Tudo certo!"*, com os seus bancos, clique em **Salvar**.
 
 ![Configurar o Pluggy, depois de Testar conexão (códigos inventados)](manual_assets/22_configurar_pluggy.png)
@@ -216,10 +216,10 @@ Em vez de baixar o extrato e importar, o programa pode **buscar os lançamentos 
 
 #### No dia a dia
 
-1. Na aba **Importar**, confira a data em **Trazer a partir de** e clique em **Buscar no banco**. Na primeira vez, o programa sugere o dia seguinte ao seu último lançamento; depois, uma semana antes da última busca (o banco às vezes demora a lançar). Pode mudar a data à vontade: o que já foi trazido não vem de novo.
+1. Na aba **Importar**, confira a data em **Trazer a partir de** e clique em **Buscar no banco**. Na primeira vez, o programa sugere um mês antes do seu último lançamento, para aprender com o que você já lançou (veja *O programa aprende as suas categorias*, abaixo); depois, uma semana antes da última busca (o banco às vezes demora a lançar). Pode mudar a data à vontade: o que já foi trazido não vem de novo.
 2. Abre a janela **Conferir os lançamentos do banco**, com tudo o que chegou:
-   - **Categoria e Sub-Categoria:** o programa sugere pelo que você já usou para a mesma descrição. Ao escolher a categoria de um lançamento, os outros com a mesma descrição que ainda estão em branco na lista vão junto. E ele aprende: nas próximas buscas, quase tudo já vem preenchido.
-   - **Transação:** já vem pelo que o banco informa — Pix, Boleto, Transferência, Débito, ou Crédito para o cartão.
+   - **Categoria e Sub-Categoria:** o programa sugere com o que você já usou (veja *O programa aprende as suas categorias*, abaixo). Ao escolher a Categoria ou a Sub-Categoria de um lançamento, os outros com a mesma descrição que ainda estão em branco na lista vão junto.
+   - **Transação:** vem pelo que o banco informa — Pix, Boleto, Transferência, Débito, ou Crédito para o cartão —, escrita do jeito que você já usa (por exemplo, *Débito* vira *Cartão de débito*, se é assim que estão os seus lançamentos).
    - **Descrição:** vem do banco, com o nome de quem recebeu ou mandou o dinheiro, quando o banco informa. Dois cliques para mudar.
    - **Observação:** a categoria que o próprio banco deu (para ajudar a escolher a sua), ou o motivo de o lançamento ter vindo desmarcado.
    - **Vêm desmarcados:** o **pagamento da fatura do cartão** (as compras do cartão já entram uma a uma, e gravar o pagamento contaria o gasto duas vezes) e o que **parece já lançado** (mesmo dia e mesmo valor de um lançamento que já está no programa). Se quiser gravar mesmo assim, é só marcar.
@@ -227,7 +227,20 @@ Em vez de baixar o extrato e importar, o programa pode **buscar os lançamentos 
 
 ![Conferir os lançamentos do banco (dados inventados)](manual_assets/23_conferir_banco.png)
 
-Como os lançamentos chegam:
+#### O programa aprende as suas categorias
+
+O Open Finance não traz a categoria que o app do banco mostra (nem a que vinha na planilha do banco): traz a data, a descrição, o valor e o tipo (Pix, boleto…). Quem dá uma categoria é o Pluggy, com a lista dele — é a que aparece na **Observação** (*No banco: Restaurantes*). Por isso, o programa preenche a Categoria, a Sub-Categoria e a Transação com o que **você** já usa, nesta ordem:
+
+1. **O mesmo lançamento, que já está no programa.** Mesmo dia e mesmo valor de um lançamento que você já tem (vindo de uma planilha do banco, por exemplo): é o mesmo gasto. Ele vem desmarcado, com as categorias dele e, na Observação, *Parece já lançado:* seguido da descrição do que já está no programa. Se for outro gasto, é só marcar.
+2. **A mesma descrição** que você já gravou numa busca anterior, ou que já aparece em outro lançamento desta mesma busca que bateu com o item 1.
+3. **A mesma categoria do Pluggy** a que você já deu uma categoria sua (por exemplo, tudo o que o Pluggy chama de *Restaurantes*).
+4. **O mesmo nome:** se a categoria do Pluggy tem o nome de uma Categoria ou Sub-Categoria sua (*Supermercado*, *Salário*…), ela é usada.
+
+Tudo o que você grava (e o que fica desmarcado por já estar lançado) ensina o programa: a cada busca, menos coisa fica em branco.
+
+> **Dica para começar:** se você já importava a planilha do banco, faça uma busca a partir de uma data que já está nela — por exemplo, três meses atrás — e marque **Mostrar de novo os que deixei de fora**. Os lançamentos que já estão no programa vêm desmarcados (nada é gravado em dobro) e ensinam ao programa as suas categorias; depois é só clicar em **Gravar os marcados**. Uma busca de um ano inteiro também funciona, mas a janela de conferência pode levar alguns segundos para abrir.
+
+#### Como os lançamentos chegam
 
 - **Sinal:** saída negativa e entrada positiva, como no resto do programa. No cartão, a compra entra como saída e o estorno como entrada.
 - **Parcelas:** cada parcela entra com a data da compra avançada um mês por parcela — a 3ª parcela de uma compra feita em 15/10 entra em 15/12 — e com o número na descrição, por exemplo *(3/10)*.
@@ -239,9 +252,10 @@ O que você **desmarcou** não volta na próxima busca. Para ver esses lançamen
 #### Avisos e problemas
 
 - **"O banco pediu para renovar a autorização"** ou **"a autorização do banco vence em…"**: a autorização do Open Finance tem prazo. Entre no Passport e reconecte o banco.
-- **"O Pluggy não aceitou o Client ID ou o Client Secret"**: confira se copiou os dois certinho. Se perdeu o Client Secret, crie um novo acesso no Passport e cole os códigos novos em **Configurar…**.
-- **"O Client Secret venceu"**: crie um novo acesso no Passport e cole os códigos novos.
+- **"O Pluggy não aceitou o Client ID ou o Client Secret"**: confira se copiou os dois certinho, e se os dois são do mesmo acesso (**Acesso via API**, no Passport). Se não tiver mais o Client Secret, clique lá em **Gerar novo secret** e cole o novo em **Configurar…**.
+- **"O Client Secret venceu"**: o acesso mostra a data em que o secret vence (*Vence em…*). Clique em **Gerar novo secret**, no Passport, e cole o novo em **Configurar…**.
 - **"O Pluggy não achou esta conexão"**: confira o Item ID daquele banco (seção acima, passo 3).
+- **"nenhuma conta"** no **Testar conexão**: quase sempre, o Client ID e o Client Secret não são os do Passport. Use os que aparecem em **Acesso via API** (se não tiver mais o Client Secret, clique lá em **Gerar novo secret**). Os do painel de desenvolvedor do Pluggy (a tela *Criar um Connect Token*) entram, mas não enxergam as conexões do Passport.
 - **"Não consegui abrir o Client Secret guardado"**: acontece quando o arquivo `pluggy.json` veio de outro computador ou de outro usuário do Windows. Clique em **Configurar…** e cole o Client Secret de novo.
 - **Não veio o lançamento de hoje:** o Pluggy não consulta o banco a cada busca do programa; ele atualiza os dados de tempos em tempos. O lançamento de hoje pode só chegar amanhã.
 - **Parar de usar:** em **Configurar…**, o botão **Apagar estes dados** tira os códigos deste computador. Os lançamentos já gravados continuam no programa. Para cortar o acesso de vez, revogue também o acesso no Passport (**Acesso via API**).
