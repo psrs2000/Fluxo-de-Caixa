@@ -1442,19 +1442,15 @@ def gerar_modelo_importacao(path: str):
 PLUGGY_URL = os.environ.get("FLUXO_PLUGGY_URL", "https://api.pluggy.ai").rstrip("/")
 PLUGGY_PASSPORT = "https://passport.pluggy.ai/acesso-api"
 # códigos do acesso, o que já foi trazido e o que a pessoa ensinou ao conferir
-PLUGGY_PATH = None      # None: ao lado do dados.db em uso (veja _pluggy_path)
+PLUGGY_PATH = None      # None: na pasta do programa (veja _pluggy_path)
 
 
 def _pluggy_path() -> str:
-    """O pluggy.json fica na mesma pasta do dados.db: o que já veio do banco e o
-    que o programa aprendeu são daquela base, e andam junto com ela."""
+    """O pluggy.json fica na pasta do programa, separado da base: se o dados.db vai
+    para a nuvem, os códigos do banco não vão junto (a não ser que você ponha o
+    programa na mesma pasta)."""
     if PLUGGY_PATH:
         return PLUGGY_PATH
-    return os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "pluggy.json")
-
-
-def _pluggy_antigo() -> str:
-    """Onde ele ficava até a versão 1.08: na pasta do programa."""
     return os.path.join(_app_dir(), "pluggy.json")
 
 
@@ -1462,25 +1458,45 @@ def _mesmo_arquivo(a, b) -> bool:
     return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
 
-def trazer_pluggy_para_junto_da_base():
-    """Leva o pluggy.json da pasta do programa para a pasta do dados.db (uma vez)."""
+def _tem_programa(pasta) -> bool:
+    try:
+        return any(f.lower().endswith(".exe") or f.lower() == "tabela_dinamica.py"
+                   for f in os.listdir(pasta))
+    except OSError:
+        return True
+
+
+def _pluggy_junto_da_base():
+    """O pluggy.json que uma versão de teste levou para a pasta do dados.db, ou None.
+    Se naquela pasta também há um programa, o arquivo é dele: não se mexe."""
     if PLUGGY_PATH:
-        return
-    antigo, novo = _pluggy_antigo(), _pluggy_path()
-    if _mesmo_arquivo(antigo, novo) or not os.path.isfile(antigo) or os.path.exists(novo):
+        return None
+    pasta = os.path.dirname(os.path.abspath(DB_PATH))
+    caminho = os.path.join(pasta, "pluggy.json")
+    if (_mesmo_arquivo(caminho, _pluggy_path()) or not os.path.isfile(caminho)
+            or _tem_programa(pasta)):
+        return None
+    return caminho
+
+
+def trazer_pluggy_de_volta_para_o_programa():
+    """Traz de volta para a pasta do programa (uma vez) o pluggy.json que estava
+    junto do dados.db."""
+    junto = _pluggy_junto_da_base()
+    if not junto or os.path.exists(_pluggy_path()):
         return
     try:
-        shutil.move(antigo, novo)
+        shutil.move(junto, _pluggy_path())
     except OSError:
-        pass                    # pluggy_load continua lendo o antigo; a gravação vai para o novo
+        pass                    # pluggy_load continua lendo de lá; a gravação vem para cá
 _PLUGGY_GUARDA_DIAS = 550       # depois disso, esquece quais lançamentos já trouxe
 
 
 def pluggy_load() -> dict:
     try:
         caminho = _pluggy_path()
-        if not PLUGGY_PATH and not os.path.exists(caminho) and os.path.isfile(_pluggy_antigo()):
-            caminho = _pluggy_antigo()
+        if not os.path.exists(caminho):
+            caminho = _pluggy_junto_da_base() or caminho
         with open(caminho, "r", encoding="utf-8") as f:
             d = json.load(f)
         return d if isinstance(d, dict) else {}
@@ -1495,11 +1511,10 @@ def pluggy_save(estado: dict):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(estado, f, ensure_ascii=False, indent=1)
     os.replace(tmp, caminho)
-    antigo = _pluggy_antigo()
-    if (not PLUGGY_PATH and not existia and not _mesmo_arquivo(antigo, caminho)
-            and os.path.isfile(antigo)):
+    junto = None if existia else _pluggy_junto_da_base()
+    if junto:
         try:
-            os.remove(antigo)   # era dele que vinha o que acabou de ser gravado junto da base
+            os.remove(junto)    # era dele que vinha o que acabou de ser gravado aqui
         except OSError:
             pass
 
@@ -3661,8 +3676,8 @@ class DialogoPluggy(QDialog):
         form.addRow("Client ID:", self._cid)
         form.addRow("Client Secret:", self._sec)
         dica = QLabel("O Client Secret fica guardado com a proteção do Windows: só o seu "
-                      "usuário do Windows, neste computador, consegue abri-lo, mesmo que o "
-                      "arquivo vá para a nuvem junto com a base.")
+                      "usuário do Windows, neste computador, consegue abri-lo. Os códigos "
+                      "ficam na pasta do programa, e não vão junto com a base.")
         dica.setWordWrap(True)
         dica.setStyleSheet("color:#607d8b; font-size:11px;")
         form.addRow("", dica)
@@ -6881,7 +6896,7 @@ class AbaConfiguracoes(QWidget):
         DB_PATH = caminho
         cfg_save({"db_path": caminho})
         init_db()
-        trazer_pluggy_para_junto_da_base()
+        trazer_pluggy_de_volta_para_o_programa()
         self._ed_db_path.setText(DB_PATH)
         if self._on_db_trocado:
             self._on_db_trocado()
@@ -7194,7 +7209,7 @@ if __name__ == "__main__":
     if _db_salvo and os.path.isfile(_db_salvo):
         DB_PATH = _db_salvo
     init_db()
-    trazer_pluggy_para_junto_da_base()
+    trazer_pluggy_de_volta_para_o_programa()
 
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
