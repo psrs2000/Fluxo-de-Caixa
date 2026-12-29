@@ -1328,23 +1328,29 @@ def importar_df(df, modo: str) -> int:
     if not linhas:
         raise ValueError("A planilha não tem lançamentos para importar.")
 
-    if modo == "sobrescrever":
-        apagar_banco()
-
     con = conectar()
-    resolvedor = _ResolvedorCadastros(con)
-    for data_val, cat_raw, sub_raw, tran_raw, desc, valor in linhas:
-        mes, ano = _mes_ano(data_val)
-        cat_final, cat_id = resolvedor.categoria(cat_raw)
-        sub_final = resolvedor.subcategoria(sub_raw, cat_id)
-        tran_final = resolvedor.transacao(tran_raw)
-        con.execute(
-            "INSERT INTO registros (Data,Mes,Ano,Categoria,Sub_Categoria,Transacao,Descricao,Valor)"
-            " VALUES (?,?,?,?,?,?,?,?)",
-            (data_val, mes, ano, cat_final, sub_final, tran_final, desc, valor)
-        )
-    con.commit()
-    con.close()
+    try:
+        if modo == "sobrescrever":
+            # recomeça do zero: os lançamentos e também as Categorias, Sub-Categorias e
+            # Transações cadastradas saem da planilha, com a grafia dela (senão uma
+            # grafia antiga, como "ALIMENTAÇÃO", voltaria no lugar da corrigida)
+            for tabela in ("registros", "subcategorias", "categorias", "transacoes"):
+                con.execute(f"DELETE FROM {tabela}")
+            _inserir_dummy(con)
+        resolvedor = _ResolvedorCadastros(con)
+        for data_val, cat_raw, sub_raw, tran_raw, desc, valor in linhas:
+            mes, ano = _mes_ano(data_val)
+            cat_final, cat_id = resolvedor.categoria(cat_raw)
+            sub_final = resolvedor.subcategoria(sub_raw, cat_id)
+            tran_final = resolvedor.transacao(tran_raw)
+            con.execute(
+                "INSERT INTO registros (Data,Mes,Ano,Categoria,Sub_Categoria,Transacao,Descricao,Valor)"
+                " VALUES (?,?,?,?,?,?,?,?)",
+                (data_val, mes, ano, cat_final, sub_final, tran_final, desc, valor)
+            )
+        con.commit()        # tudo de uma vez: se der erro no meio, a base fica como estava
+    finally:
+        con.close()
     return len(linhas)
 
 
@@ -1452,6 +1458,23 @@ def pluggy_save(estado: dict):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(estado, f, ensure_ascii=False, indent=1)
     os.replace(tmp, PLUGGY_PATH)
+
+
+_PLUGGY_APRENDIDO = ("aprendido", "aprendido_cat", "aprendido_tran")
+
+
+def pluggy_quanto_aprendeu(estado: dict) -> int:
+    return len(estado.get("aprendido") or {}) + len(estado.get("aprendido_cat") or {})
+
+
+def pluggy_esquecer_aprendido():
+    """Apaga o que foi aprendido nas buscas (categorias por descrição, por categoria
+    do banco e as grafias de Transação). A conexão e o histórico do que já veio ficam."""
+    estado = pluggy_load()
+    if any(estado.get(k) for k in _PLUGGY_APRENDIDO):
+        for k in _PLUGGY_APRENDIDO:
+            estado.pop(k, None)
+        pluggy_save(estado)
 
 
 def pluggy_configurado(estado: dict) -> bool:
@@ -3415,6 +3438,19 @@ class DialogoPluggy(QDialog):
         form.addRow("", dica)
         form.addRow("Item IDs:", self._itens)
         lay.addLayout(form)
+        aprendeu = QHBoxLayout()
+        self._lbl_aprendido = QLabel()
+        self._lbl_aprendido.setWordWrap(True)
+        self._lbl_aprendido.setStyleSheet("color:#607d8b;")
+        aprendeu.addWidget(self._lbl_aprendido, 1)
+        self._bt_esquecer = _btn("Esquecer o que aprendeu", "#ef6c00", self._esquecer, 190)
+        self._bt_esquecer.setToolTip(
+            "Apaga as Categorias, Sub-Categorias e Transações que o programa aprendeu nas "
+            "buscas. Use se a sua base mudou (por exemplo, depois de importar uma planilha "
+            "corrigida). A conexão e a lista do que já veio do banco continuam.")
+        aprendeu.addWidget(self._bt_esquecer, 0, Qt.AlignTop)
+        lay.addLayout(aprendeu)
+        self._mostrar_aprendido()
         self._resultado = QLabel("")
         self._resultado.setWordWrap(True)
         self._resultado.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -3523,6 +3559,36 @@ class DialogoPluggy(QDialog):
             QMessageBox.critical(self, "Erro", f"Não consegui salvar a configuração:\n{e}")
             return
         self.accept()
+
+    def _mostrar_aprendido(self):
+        n = pluggy_quanto_aprendeu(pluggy_load())
+        if n:
+            self._lbl_aprendido.setText(
+                f"Nas buscas, o programa já aprendeu {n} "
+                f"{'sugestão' if n == 1 else 'sugestões'} de categoria.")
+        else:
+            self._lbl_aprendido.setText("O programa ainda não aprendeu nenhuma categoria nas buscas.")
+        self._bt_esquecer.setEnabled(bool(n))
+
+    def _esquecer(self):
+        if QMessageBox.question(
+                self, "Esquecer o que o programa aprendeu",
+                "Esquecer as Categorias, Sub-Categorias e Transações que o programa aprendeu "
+                "nas buscas do banco?\n\n"
+                "Use isto se a sua base mudou (por exemplo, depois de importar uma planilha "
+                "corrigida): senão ele continua sugerindo as categorias antigas.\n\n"
+                "A conexão com o Pluggy e a lista do que já veio do banco continuam. "
+                "Nas próximas buscas, ele aprende de novo, com a base atual e com o que "
+                "você confirmar.",
+                QMessageBox.Yes | QMessageBox.No) != QMessageBox.Yes:
+            return
+        try:
+            pluggy_esquecer_aprendido()
+        except OSError as e:
+            QMessageBox.critical(self, "Erro", f"Não consegui apagar:\n{e}")
+            return
+        self._mostrar_aprendido()
+        self._mostrar("Pronto: o programa esqueceu o que tinha aprendido.", "#1b5e20")
 
     def _apagar(self):
         if QMessageBox.question(
@@ -4224,7 +4290,11 @@ class AbaImport(QWidget):
             return
         modo = "sobrescrever" if self._rb_ow.isChecked() else "acrescentar"
         if modo == "sobrescrever":
-            msg = "Isso apagará TODOS os registros existentes. Continuar?"
+            msg = ("Isso apagará TODOS os lançamentos e também as Categorias, "
+                   "Sub-Categorias e Transações cadastradas. Elas serão criadas de novo "
+                   "a partir da planilha, com a grafia dela.\n\n"
+                   "Se quiser guardar a base atual, faça antes um backup "
+                   "(Configurações > Fazer backup).\n\nContinuar?")
         else:
             msg = (f"Acrescentar os registros de\n{os.path.basename(path)}\n"
                    "à base atual?")

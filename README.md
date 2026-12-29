@@ -241,7 +241,7 @@ Ao preencher:
 3. Uma **pré-visualização** das 20 primeiras linhas aparece automaticamente, para você confirmar que o arquivo foi lido corretamente.
 4. Escolha o **modo de importação**:
    - **Acrescentar ao banco existente** (padrão, seguro) — os novos lançamentos são adicionados aos que já existem. O programa pede confirmação antes de importar e, depois de importar, limpa o arquivo selecionado. Assim, clicar em **Importar** de novo não duplica os lançamentos: para repetir, é preciso escolher o arquivo outra vez.
-   - **Sobrescrever banco (apaga tudo antes)** — ⚠️ **apaga todos os lançamentos atuais** antes de importar os novos. Use com cuidado; o programa pede uma confirmação extra antes de executar essa opção.
+   - **Sobrescrever banco (apaga tudo antes)** — ⚠️ **apaga todos os lançamentos atuais** antes de importar os novos. Use com cuidado; o programa pede uma confirmação extra antes de executar essa opção. É o jeito de **recomeçar a base a partir de uma planilha** (por exemplo, uma planilha em que você corrigiu as categorias): as **Categorias, Sub-Categorias e Transações** cadastradas também são apagadas e criadas de novo a partir da planilha, com a grafia dela. Se der algum erro no meio, nada é apagado. Antes, faça um backup (aba **Configurações**, **Fazer backup**) para guardar a base antiga; se você usa o celular sincronizado, abra o app no celular e espere ele sincronizar antes de sobrescrever, para não ficar nada pendente lá. Depois, se você usa o **Buscar no banco**, faça-o esquecer o que aprendeu com a base antiga (veja a seção 4.4).
 5. Clique em **Importar**.
 
 ### 4.3 Como o programa identifica as colunas
@@ -307,6 +307,8 @@ O Open Finance não traz a categoria que o app do banco mostra (nem a que vinha 
 4. **O mesmo nome:** se a categoria do Pluggy tem o nome de uma Categoria ou Sub-Categoria sua (*Supermercado*, *Salário*…), ela é usada.
 
 Tudo o que você grava (e o que fica desmarcado por já estar lançado) ensina o programa: a cada busca, menos coisa fica em branco.
+
+**Mudou a base?** O que o programa aprendeu nas buscas passa na frente do que está na base. Se você recomeçou a base com uma planilha corrigida (aba Importar, *Sobrescrever*) ou mudou muitas categorias, abra **Configurar…** do Buscar no banco e clique em **Esquecer o que aprendeu**. Só o aprendizado é apagado: a conexão com o Pluggy e a lista do que já veio do banco continuam (por isso **não apague o arquivo `pluggy.json`**). Nas próximas buscas, ele aprende de novo, com a base atual e com o que você confirmar.
 
 > **Dica para começar:** se você já importava a planilha do banco, faça uma busca a partir de uma data que já está nela — por exemplo, três meses atrás — e marque **Mostrar de novo os que deixei de fora**. Os lançamentos que já estão no programa vêm desmarcados (nada é gravado em dobro) e ensinam ao programa as suas categorias. Se vierem marcados lançamentos antigos que você não quer gravar, use **Só o mês…** para deixar marcado só o mês mais recente; depois é só clicar em **Gravar os marcados**. Uma busca de um ano inteiro também funciona, mas a janela de conferência pode levar alguns segundos para abrir.
 
