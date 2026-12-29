@@ -303,8 +303,12 @@ O Open Finance não traz a categoria que o app do banco mostra (nem a que vinha 
 
 1. **O mesmo lançamento, que já está no programa.** Mesmo dia e mesmo valor de um lançamento que você já tem (vindo de uma planilha do banco, por exemplo): é o mesmo gasto. Ele vem desmarcado, com as categorias dele e, na Observação, *Parece já lançado:* seguido da descrição do que já está no programa. Se for outro gasto, é só marcar.
 2. **A mesma descrição** que você já gravou numa busca anterior, ou que já aparece em outro lançamento desta mesma busca que bateu com o item 1.
-3. **A mesma categoria do Pluggy** a que você já deu uma categoria sua (por exemplo, tudo o que o Pluggy chama de *Restaurantes*).
-4. **O mesmo nome:** se a categoria do Pluggy tem o nome de uma Categoria ou Sub-Categoria sua (*Supermercado*, *Salário*…), ela é usada.
+3. **A mesma descrição na sua base** (o que você lançou ou importou):
+   - a descrição é reconhecida pelas **palavras que dizem quem é**, sem os números e sem as palavras que aparecem em todo lançamento (*PIX*, *TRANSF*, *ENVIADO*, *COMPRA*, *CARTAO*, *LTDA*…). Assim, *PIX TRANSF MARIA 21/11*, *Maria* e *PIX ENVIADO – Maria dos Santos* contam como o mesmo pagamento;
+   - vale a Categoria e a Sub-Categoria que você **mais usou nas últimas vezes**, pela **data** (as mais recentes contam mais). Um lançamento diferente no meio (um presente para a mesma pessoa, por exemplo) não muda a sugestão;
+   - se a Sub-Categoria varia, vem só a Categoria; se nem a Categoria é a mesma na maioria das vezes (um *PIX ENVIADO* sem nome, que cada vez é uma coisa), fica **em branco** — melhor do que sugerir errado.
+4. **A mesma categoria do Pluggy** a que você já deu uma categoria sua (por exemplo, tudo o que o Pluggy chama de *Restaurantes*).
+5. **O mesmo nome:** se a categoria do Pluggy tem o nome de uma Categoria ou Sub-Categoria sua (*Supermercado*, *Salário*…), ela é usada.
 
 Tudo o que você grava (e o que fica desmarcado por já estar lançado) ensina o programa: a cada busca, menos coisa fica em branco.
 

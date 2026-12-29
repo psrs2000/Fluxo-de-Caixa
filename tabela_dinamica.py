@@ -8,6 +8,7 @@ import shutil
 import platform
 import json
 import secrets
+import math
 import getpass
 import subprocess
 import threading
@@ -2022,17 +2023,101 @@ def buscar_no_pluggy(estado: dict, desde: datetime.date, segredo=None):
     return linhas, avisos, nomes
 
 
-def _mapa_descricoes(con):
-    """Descrição (sem números) -> (Categoria, Sub-Categoria, Transação) do
-    lançamento mais recente com ela."""
-    mapa = {}
-    for desc, cat, sub, tran in con.execute(
-            "SELECT Descricao, Categoria, Sub_Categoria, Transacao FROM registros "
-            "WHERE Ano != 1900 ORDER BY id"):
-        chave = _chave_descricao(desc or "")
-        if chave and cat:
-            mapa[chave] = (cat, sub or "", tran or "")
-    return mapa
+# Palavras que aparecem em todo tipo de lançamento e não dizem quem é:
+# "PIX TRANSF NENZELI 21/11" e "Pix enviado – Nenzeli" são o mesmo pagamento.
+_PALAVRAS_COMUNS = frozenset("""
+    pix enviado enviada enviados recebido recebida recebidos transf transferencia
+    transferencias ted doc tev tef compra compras cartao credito debito deb cred
+    pagamento pagamentos pagto pag pgto boleto boletos parcela parc
+    para pra de do da dos das em no na nos nas com por pelo pela
+    ltda me mei eireli epp cia www http https
+""".split())
+
+
+def _palavras_distintas(chave) -> frozenset:
+    """As palavras da descrição que dizem quem é (sem as comuns e as muito curtas)."""
+    return frozenset(p for p in chave.split() if len(p) >= 3 and p not in _PALAVRAS_COMUNS)
+
+
+def _quando(data, mes, ano, rid):
+    """Para ordenar os lançamentos pela data (e não pela ordem em que entraram)."""
+    txt = str(data or "")
+    dia = int(txt[:2]) if txt[:2].isdigit() else 0
+    return (ano or 0, mes or 0, dia, txt[11:16], rid)
+
+
+class _MemoriaDaBase:
+    """O que a base ensina sobre cada descrição: a Categoria e a Sub-Categoria que
+    você mais usou nas últimas vezes (as mais recentes contam mais). A descrição é
+    reconhecida pelas palavras que dizem quem é, então "PIX TRANSF NENZELI21/11",
+    "Nenzeli" e "PIX ENVIADO – Nenzeli Dos Santos" contam juntas. Uma descrição que
+    não diz quem é ("PIX ENVIADO") só vale se for sempre a mesma categoria."""
+
+    ULTIMAS = 12            # quantas vezes, das mais recentes, entram na conta
+    PESO_RECENTE = 0.85     # cada vez mais antiga vale 85% da seguinte
+    MAIORIA = 0.6
+    PARECIDA = 0.75
+
+    def __init__(self, con):
+        por_chave = {}
+        for desc, cat, sub, data, mes, ano, rid in con.execute(
+                "SELECT Descricao, Categoria, Sub_Categoria, Data, Mes, Ano, id FROM registros "
+                "WHERE Ano != 1900"):
+            chave = _chave_descricao(desc or "")
+            if chave and cat:
+                por_chave.setdefault(chave, []).append((_quando(data, mes, ano, rid), cat, sub or ""))
+        for usos in por_chave.values():
+            usos.sort(reverse=True)                     # da mais recente para a mais antiga
+        self._por_chave = por_chave
+        self._palavras = {k: _palavras_distintas(k) for k in por_chave}
+        df = Counter(p for ps in self._palavras.values() for p in ps)
+        n = max(1, len(por_chave))
+        self._peso = {p: math.log(1 + n / c) for p, c in df.items()}   # rara = vale mais
+        limite = max(20, n // 20)
+        self._indice = {}
+        for k, ps in self._palavras.items():
+            for p in ps:
+                if df[p] <= limite:                     # muito comum não serve para achar
+                    self._indice.setdefault(p, []).append(k)
+
+    def _parecida(self, a, b) -> float:
+        peso = lambda ps: sum(self._peso.get(p, 1.0) for p in ps)
+        menor = min(peso(a), peso(b))
+        return peso(a & b) / menor if menor else 0.0
+
+    def _maioria(self, usos):
+        votos, cats, total = Counter(), Counter(), 0.0
+        for i, (_, cat, sub) in enumerate(usos[:self.ULTIMAS]):
+            w = self.PESO_RECENTE ** i
+            votos[(cat, sub)] += w
+            cats[cat] += w
+            total += w
+        (cat, sub), w = votos.most_common(1)[0]
+        if w / total >= self.MAIORIA:
+            return cat, sub
+        cat, w = cats.most_common(1)[0]
+        if w / total >= self.MAIORIA:
+            return cat, ""                              # a Categoria é certa; a Sub-Categoria varia
+        return None
+
+    def sugerir(self, chave):
+        """(Categoria, Sub-Categoria) para esta descrição, ou None se a base não
+        tem uma resposta clara."""
+        palavras = _palavras_distintas(chave)
+        if not palavras:
+            usos = self._por_chave.get(chave)
+            return self._maioria(usos) if usos else None
+        candidatas = {chave} if chave in self._por_chave else set()
+        for p in palavras:
+            candidatas.update(self._indice.get(p, ()))
+        usos = []
+        for k in candidatas:
+            if k == chave or self._parecida(palavras, self._palavras[k]) >= self.PARECIDA:
+                usos.extend(self._por_chave[k])
+        if not usos:
+            return None
+        usos.sort(reverse=True)
+        return self._maioria(usos)
 
 
 def _nome_parecido(txt) -> str:
@@ -2086,7 +2171,7 @@ def preparar_conferencia(linhas, estado, incluir_ignorados=False):
     tirar_fatura = estado.get("tirar_fatura", True)
     con = conectar()
     try:
-        por_desc = _mapa_descricoes(con)
+        memoria = _MemoriaDaBase(con)
         nomes_cat = _mapa_nomes_categorias(con)
         ja_tem = {}
         for d, v, c, sc, t, desc in con.execute(
@@ -2148,14 +2233,17 @@ def preparar_conferencia(linhas, estado, incluir_ignorados=False):
             cat, sub, tran = (list(aprendido[ln["chave"]]) + ["", "", ""])[:3]
         elif ln["chave"] in viu_chave:
             cat, sub, _ = viu_chave[ln["chave"]]
-        elif ln["chave"] in por_desc:
-            cat, sub, _ = por_desc[ln["chave"]]   # a Transação do banco (Pix, Boleto...) é mais certa
-        elif ln["cat_banco"] in aprendido_cat:
-            cat, sub = (list(aprendido_cat[ln["cat_banco"]]) + ["", ""])[:2]
-        elif ln["cat_banco"] in viu_cat:
-            cat, sub = viu_cat[ln["cat_banco"]]
-        elif _nome_parecido(ln["cat_banco"]) in nomes_cat:
-            cat, sub = nomes_cat[_nome_parecido(ln["cat_banco"])]
+        else:
+            # pela descrição, na base (a Transação do banco — Pix, Boleto... — é mais certa)
+            sugestao = memoria.sugerir(ln["chave"])
+            if sugestao:
+                cat, sub = sugestao
+            elif ln["cat_banco"] in aprendido_cat:
+                cat, sub = (list(aprendido_cat[ln["cat_banco"]]) + ["", ""])[:2]
+            elif ln["cat_banco"] in viu_cat:
+                cat, sub = viu_cat[ln["cat_banco"]]
+            elif _nome_parecido(ln["cat_banco"]) in nomes_cat:
+                cat, sub = nomes_cat[_nome_parecido(ln["cat_banco"])]
         if not tran:
             nb = _sem_acento(ln["tran_banco"]).casefold()
             tran = (aprendido_tran.get(nb) or viu_tran.get(nb)
