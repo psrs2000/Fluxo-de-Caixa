@@ -1912,6 +1912,9 @@ def converter_lancamento(t: dict, conta: dict, banco: str):
         "Descricao": desc,
         "Valor": valor,
         "Transacao": _transacao_sugerida(t, cartao),
+        # Pix, Boleto, Transferência e o Crédito do cartão o banco diz; "Débito" (só por
+        # ser saída) e o vazio são palpites: a sua base sabe melhor
+        "tran_certa": cartao or _transacao_sugerida(t, cartao) not in ("", "Débito"),
         "cat_banco": _traduzir_categoria(t.get("category")),
         "chave": chave,
         "fatura": _eh_pagamento_de_fatura(t, cartao, valor),
@@ -2034,6 +2037,23 @@ _PALAVRAS_COMUNS = frozenset("""
 """.split())
 
 
+def transacao_usual(cat, sub="") -> str:
+    """A Transação que você mais usa nesta Categoria/Sub-Categoria, nas últimas
+    vezes (ex.: Rendimentos/Salário -> Transferência recebida), ou "" se varia."""
+    if not cat:
+        return ""
+    con = conectar()
+    try:
+        usos = [(_quando(d, m, a, rid), "", "", t) for d, m, a, rid, t in con.execute(
+            "SELECT Data, Mes, Ano, id, Transacao FROM registros WHERE Ano != 1900 "
+            "AND Categoria = ? AND COALESCE(Sub_Categoria, '') = ? AND COALESCE(Transacao, '') != ''",
+            (cat, sub or ""))]
+    finally:
+        con.close()
+    usos.sort(reverse=True)
+    return _MemoriaDaBase._mais_usado(usos, 3)
+
+
 def _palavras_distintas(chave) -> frozenset:
     """As palavras da descrição que dizem quem é (sem as comuns e as muito curtas)."""
     return frozenset(p for p in chave.split() if len(p) >= 3 and p not in _PALAVRAS_COMUNS)
@@ -2059,16 +2079,20 @@ class _MemoriaDaBase:
     PARECIDA = 0.75
 
     def __init__(self, con):
-        por_chave = {}
-        for desc, cat, sub, data, mes, ano, rid in con.execute(
-                "SELECT Descricao, Categoria, Sub_Categoria, Data, Mes, Ano, id FROM registros "
-                "WHERE Ano != 1900"):
+        por_chave, por_categoria = {}, {}
+        for desc, cat, sub, tran, data, mes, ano, rid in con.execute(
+                "SELECT Descricao, Categoria, Sub_Categoria, Transacao, Data, Mes, Ano, id "
+                "FROM registros WHERE Ano != 1900"):
             chave = _chave_descricao(desc or "")
-            if chave and cat:
-                por_chave.setdefault(chave, []).append((_quando(data, mes, ano, rid), cat, sub or ""))
-        for usos in por_chave.values():
+            uso = (_quando(data, mes, ano, rid), cat or "", sub or "", tran or "")
+            if chave and (cat or tran):
+                por_chave.setdefault(chave, []).append(uso)
+            if cat:
+                por_categoria.setdefault((cat, sub or ""), []).append(uso)
+        for usos in list(por_chave.values()) + list(por_categoria.values()):
             usos.sort(reverse=True)                     # da mais recente para a mais antiga
         self._por_chave = por_chave
+        self._por_categoria = por_categoria
         self._palavras = {k: _palavras_distintas(k) for k in por_chave}
         df = Counter(p for ps in self._palavras.values() for p in ps)
         n = max(1, len(por_chave))
@@ -2085,9 +2109,25 @@ class _MemoriaDaBase:
         menor = min(peso(a), peso(b))
         return peso(a & b) / menor if menor else 0.0
 
+    @classmethod
+    def _mais_usado(cls, usos, campo):
+        """O valor (de um campo) que é maioria clara nas últimas vezes, ou ""."""
+        votos, total = Counter(), 0.0
+        for i, uso in enumerate(usos[:cls.ULTIMAS]):
+            w = cls.PESO_RECENTE ** i
+            votos[uso[campo]] += w
+            total += w
+        if not votos:
+            return ""
+        valor, w = votos.most_common(1)[0]
+        return valor if total and w / total >= cls.MAIORIA else ""
+
     def _maioria(self, usos):
+        usos = [u for u in usos if u[1]]                # só os que têm Categoria
+        if not usos:
+            return None
         votos, cats, total = Counter(), Counter(), 0.0
-        for i, (_, cat, sub) in enumerate(usos[:self.ULTIMAS]):
+        for i, (_, cat, sub, _) in enumerate(usos[:self.ULTIMAS]):
             w = self.PESO_RECENTE ** i
             votos[(cat, sub)] += w
             cats[cat] += w
@@ -2100,13 +2140,12 @@ class _MemoriaDaBase:
             return cat, ""                              # a Categoria é certa; a Sub-Categoria varia
         return None
 
-    def sugerir(self, chave):
-        """(Categoria, Sub-Categoria) para esta descrição, ou None se a base não
-        tem uma resposta clara."""
+    def _usos(self, chave):
+        """Os lançamentos da base com esta descrição (ou uma parecida), do mais recente
+        para o mais antigo."""
         palavras = _palavras_distintas(chave)
         if not palavras:
-            usos = self._por_chave.get(chave)
-            return self._maioria(usos) if usos else None
+            return list(self._por_chave.get(chave, ()))
         candidatas = {chave} if chave in self._por_chave else set()
         for p in palavras:
             candidatas.update(self._indice.get(p, ()))
@@ -2114,10 +2153,24 @@ class _MemoriaDaBase:
         for k in candidatas:
             if k == chave or self._parecida(palavras, self._palavras[k]) >= self.PARECIDA:
                 usos.extend(self._por_chave[k])
-        if not usos:
-            return None
         usos.sort(reverse=True)
-        return self._maioria(usos)
+        return usos
+
+    def sugerir(self, chave):
+        """(Categoria, Sub-Categoria) para esta descrição, ou None se a base não
+        tem uma resposta clara."""
+        usos = self._usos(chave)
+        return self._maioria(usos) if usos else None
+
+    def transacao(self, chave, cat="", sub=""):
+        """A Transação que você costuma usar nesta descrição; se a base não sabe,
+        a que você costuma usar nesta Categoria/Sub-Categoria (ex.: o Salário)."""
+        usos = [u for u in self._usos(chave) if u[3]]
+        tran = self._mais_usado(usos, 3) if usos else ""
+        if not tran and cat:
+            usos = [u for u in self._por_categoria.get((cat, sub), ()) if u[3]]
+            tran = self._mais_usado(usos, 3) if usos else ""
+        return tran
 
 
 def _nome_parecido(txt) -> str:
@@ -2246,8 +2299,17 @@ def preparar_conferencia(linhas, estado, incluir_ignorados=False):
                 cat, sub = nomes_cat[_nome_parecido(ln["cat_banco"])]
         if not tran:
             nb = _sem_acento(ln["tran_banco"]).casefold()
-            tran = (aprendido_tran.get(nb) or viu_tran.get(nb)
-                    or cadastradas.get(nb, ln["tran_banco"]))
+            # o que o banco diz, escrito do jeito que você usa (se você usa)
+            mapeado = (aprendido_tran.get(nb) or viu_tran.get(nb) or cadastradas.get(nb)
+                       if ln["tran_banco"] else "")
+            if ln.get("tran_certa", True) and mapeado:
+                tran = mapeado              # Pix, Boleto...: o banco diz
+            else:
+                # "Débito" só por ser saída, nada, ou um nome que você não usa
+                # ("Transferência", e você usa "Transferência recebida"): a sua base sabe
+                # melhor — pela descrição e, se não, pela Categoria (o Salário, por exemplo)
+                tran = (memoria.transacao(ln["chave"], "" if mapeado else cat, sub)
+                        or mapeado or ln["tran_banco"])
         ln["Categoria"], ln["Sub_Categoria"], ln["Transacao"] = cat, sub, tran
         if ln["chave"] in fatura_sim:
             ln["fatura"] = True
@@ -3946,8 +4008,23 @@ class DialogoConferirBanco(QDialog):
         if self._propagando or not txt:
             return
         cat = self._tab.cellWidget(i, 5).currentText()
+        usual = []
+
+        def preencher_transacao(k):
+            """Transação em branco: a que você costuma usar nesta Categoria/Sub-Categoria."""
+            cb = self._tab.cellWidget(k, 7)
+            if cb.currentText():
+                return
+            if not usual:
+                usual.append(transacao_usual(cat, txt))
+            if usual[0]:
+                if cb.findText(usual[0]) < 0:
+                    cb.addItem(usual[0])
+                cb.setCurrentText(usual[0])
+
         self._propagando = True
         try:
+            preencher_transacao(i)
             for k, ln in enumerate(self._linhas):
                 if k == i or ln["chave"] != self._linhas[i]["chave"]:
                     continue
@@ -3956,6 +4033,7 @@ class DialogoConferirBanco(QDialog):
                     cb_cat.setCurrentText(cat)
                 if cb_cat.currentText() == cat and not cb_sub.currentText():
                     cb_sub.setCurrentText(txt)
+                    preencher_transacao(k)
         finally:
             self._propagando = False
 
