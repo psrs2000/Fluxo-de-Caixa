@@ -2024,7 +2024,7 @@ def buscar_no_pluggy(estado: dict, desde: datetime.date, segredo=None):
 
 
 # Palavras que aparecem em todo tipo de lançamento e não dizem quem é:
-# "PIX TRANSF NENZELI 21/11" e "Pix enviado – Nenzeli" são o mesmo pagamento.
+# "PIX TRANSF MARIA 21/11" e "Pix enviado – Maria" são o mesmo pagamento.
 _PALAVRAS_COMUNS = frozenset("""
     pix enviado enviada enviados recebido recebida recebidos transf transferencia
     transferencias ted doc tev tef compra compras cartao credito debito deb cred
@@ -2049,8 +2049,8 @@ def _quando(data, mes, ano, rid):
 class _MemoriaDaBase:
     """O que a base ensina sobre cada descrição: a Categoria e a Sub-Categoria que
     você mais usou nas últimas vezes (as mais recentes contam mais). A descrição é
-    reconhecida pelas palavras que dizem quem é, então "PIX TRANSF NENZELI21/11",
-    "Nenzeli" e "PIX ENVIADO – Nenzeli Dos Santos" contam juntas. Uma descrição que
+    reconhecida pelas palavras que dizem quem é, então "PIX TRANSF MARIA21/11",
+    "Maria" e "PIX ENVIADO – Maria Dos Santos" contam juntas. Uma descrição que
     não diz quem é ("PIX ENVIADO") só vale se for sempre a mesma categoria."""
 
     ULTIMAS = 12            # quantas vezes, das mais recentes, entram na conta
