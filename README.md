@@ -328,7 +328,7 @@ O que você **desmarcou** não volta na próxima busca. Para ver esses lançamen
 - **"O Client Secret venceu"**: o acesso mostra a data em que o secret vence (*Vence em…*). Clique em **Gerar novo secret**, no Passport, e cole o novo em **Configurar…**.
 - **"O Pluggy não achou esta conexão"**: confira o Item ID daquele banco (seção acima, passo 3).
 - **"nenhuma conta"** no **Testar conexão**: quase sempre, o Client ID e o Client Secret não são os do Passport. Use os que aparecem em **Acesso via API** (se não tiver mais o Client Secret, clique lá em **Gerar novo secret**). Os do painel de desenvolvedor do Pluggy (a tela *Criar um Connect Token*) entram, mas não enxergam as conexões do Passport.
-- **"Não consegui abrir o Client Secret guardado"**: acontece quando o arquivo `pluggy.json` veio de outro computador ou de outro usuário do Windows. Clique em **Configurar…** e cole o Client Secret de novo.
+- **"Não consegui abrir o Client Secret guardado"**: o Client Secret só abre no computador e no usuário do Windows em que foi colado. Acontece quando a mesma base (com o `pluggy.json` ao lado) é usada em outro computador, ou quando o arquivo veio de outro lugar. Clique em **Configurar…** e cole o Client Secret: cada computador guarda o seu, sem apagar o dos outros.
 - **Não veio o lançamento de hoje:** o Pluggy não consulta o banco a cada busca do programa; ele atualiza os dados de tempos em tempos. O lançamento de hoje pode só chegar amanhã.
 - **Parar de usar:** em **Configurar…**, o botão **Apagar estes dados** tira os códigos deste computador. Os lançamentos já gravados continuam no programa. Para cortar o acesso de vez, revogue também o acesso no Passport (**Acesso via API**).
 
@@ -669,17 +669,17 @@ Na aba **Dados**, a exportação leva **todos os lançamentos que passam no filt
 
 ## 11. Onde ficam seus dados e como fazer backup
 
-Seus dados ficam salvos nestes arquivos, na mesma pasta onde está o programa:
+Seus dados ficam salvos nestes arquivos, na mesma pasta onde está o programa (se você apontou para um `dados.db` em outra pasta, em **Configurações → Banco de Dados**, o `pluggy.json` fica junto dele):
 
 | Arquivo | Conteúdo |
 |---|---|
 | `dados.db` | **Todos os seus lançamentos financeiros.** Este é o arquivo mais importante — faça backup dele regularmente! |
 | `config.json` | Suas preferências de tela: filtros salvos, larguras de colunas, configuração da Tabela Dinâmica e do Dashboard, tamanho/posição da janela — e as opções da sincronização com o celular (inclusive o código de pareamento) |
-| `pluggy.json` | Só existe se você usar o **Buscar no banco** (seção 4.4): os códigos do Pluggy (o Client Secret protegido pelo Windows), a lista do que já veio do banco e o que o programa aprendeu sobre as suas categorias |
+| `pluggy.json` | Só existe se você usar o **Buscar no banco** (seção 4.4): os códigos do Pluggy (o Client Secret protegido pelo Windows), a lista do que já veio do banco e o que o programa aprendeu sobre as suas categorias. Fica **sempre na mesma pasta do `dados.db`**, porque é daquela base: se o `dados.db` está numa pasta do Google Drive, ele vai junto (o Client Secret continua protegido: só abre no computador e no usuário do Windows em que foi colado). Cada base tem o seu |
 
 > **Dica de backup:** copie o arquivo `dados.db` periodicamente (por exemplo, semanalmente) para um pendrive, e-mail para você mesmo, ou serviço de nuvem (Google Drive, OneDrive, Dropbox). Se você perder ou corromper esse arquivo sem backup, perde todo o histórico de lançamentos.
 
-Se você quiser "zerar" o programa e recomeçar do nada, basta apagar (ou mover para outro lugar) o arquivo `dados.db` — o programa cria um novo banco vazio automaticamente na próxima vez que for aberto.
+Se você quiser "zerar" o programa e recomeçar do nada, basta apagar (ou mover para outro lugar) o arquivo `dados.db` — o programa cria um novo banco vazio automaticamente na próxima vez que for aberto. Se você usa o **Buscar no banco**, não apague o `pluggy.json`: use **Esquecer o que aprendeu** (seção 4.4), que mantém a conexão. Para recomeçar a partir de uma planilha, o caminho mais simples é a aba **Importar** com **Sobrescrever** (seção 4).
 
 > **E na versão web?** Lá os dados ficam guardados no próprio navegador de cada aparelho (celular ou computador), no mesmo formato do `dados.db`. Para guardar uma cópia ou levar os dados para outro aparelho, use a aba **Arquivo** — veja as seções 12.2 e 12.5. Com a **sincronização pelo Google Drive** ligada, o mesmo `dados.db` fica também no seu Google Drive e é usado por todos os aparelhos (seção 13); com a **sincronização direta pelo Tailscale**, o celular usa o próprio `dados.db` do computador (seção 14).
 

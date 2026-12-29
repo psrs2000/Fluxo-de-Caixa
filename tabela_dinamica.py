@@ -8,6 +8,7 @@ import shutil
 import platform
 import json
 import secrets
+import getpass
 import subprocess
 import threading
 import http.server
@@ -1440,13 +1441,46 @@ def gerar_modelo_importacao(path: str):
 PLUGGY_URL = os.environ.get("FLUXO_PLUGGY_URL", "https://api.pluggy.ai").rstrip("/")
 PLUGGY_PASSPORT = "https://passport.pluggy.ai/acesso-api"
 # códigos do acesso, o que já foi trazido e o que a pessoa ensinou ao conferir
-PLUGGY_PATH = os.path.join(_app_dir(), "pluggy.json")
+PLUGGY_PATH = None      # None: ao lado do dados.db em uso (veja _pluggy_path)
+
+
+def _pluggy_path() -> str:
+    """O pluggy.json fica na mesma pasta do dados.db: o que já veio do banco e o
+    que o programa aprendeu são daquela base, e andam junto com ela."""
+    if PLUGGY_PATH:
+        return PLUGGY_PATH
+    return os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "pluggy.json")
+
+
+def _pluggy_antigo() -> str:
+    """Onde ele ficava até a versão 1.08: na pasta do programa."""
+    return os.path.join(_app_dir(), "pluggy.json")
+
+
+def _mesmo_arquivo(a, b) -> bool:
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def trazer_pluggy_para_junto_da_base():
+    """Leva o pluggy.json da pasta do programa para a pasta do dados.db (uma vez)."""
+    if PLUGGY_PATH:
+        return
+    antigo, novo = _pluggy_antigo(), _pluggy_path()
+    if _mesmo_arquivo(antigo, novo) or not os.path.isfile(antigo) or os.path.exists(novo):
+        return
+    try:
+        shutil.move(antigo, novo)
+    except OSError:
+        pass                    # pluggy_load continua lendo o antigo; a gravação vai para o novo
 _PLUGGY_GUARDA_DIAS = 550       # depois disso, esquece quais lançamentos já trouxe
 
 
 def pluggy_load() -> dict:
     try:
-        with open(PLUGGY_PATH, "r", encoding="utf-8") as f:
+        caminho = _pluggy_path()
+        if not PLUGGY_PATH and not os.path.exists(caminho) and os.path.isfile(_pluggy_antigo()):
+            caminho = _pluggy_antigo()
+        with open(caminho, "r", encoding="utf-8") as f:
             d = json.load(f)
         return d if isinstance(d, dict) else {}
     except Exception:
@@ -1454,10 +1488,19 @@ def pluggy_load() -> dict:
 
 
 def pluggy_save(estado: dict):
-    tmp = PLUGGY_PATH + ".tmp"
+    caminho = _pluggy_path()
+    existia = os.path.exists(caminho)
+    tmp = caminho + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(estado, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, PLUGGY_PATH)
+    os.replace(tmp, caminho)
+    antigo = _pluggy_antigo()
+    if (not PLUGGY_PATH and not existia and not _mesmo_arquivo(antigo, caminho)
+            and os.path.isfile(antigo)):
+        try:
+            os.remove(antigo)   # era dele que vinha o que acabou de ser gravado junto da base
+        except OSError:
+            pass
 
 
 _PLUGGY_APRENDIDO = ("aprendido", "aprendido_cat", "aprendido_tran")
@@ -1478,7 +1521,42 @@ def pluggy_esquecer_aprendido():
 
 
 def pluggy_configurado(estado: dict) -> bool:
-    return bool(estado.get("client_id") and estado.get("client_secret") and estado.get("itens"))
+    return bool(estado.get("client_id") and estado.get("itens")
+                and (estado.get("segredos") or estado.get("client_secret")))
+
+
+def _quem_sou() -> str:
+    """Este usuário do Windows neste computador: o Client Secret protegido só abre nele.
+    Com o pluggy.json junto da base (numa pasta da nuvem, por exemplo), cada
+    computador guarda o seu, sem um apagar o do outro."""
+    try:
+        usuario = getpass.getuser()
+    except Exception:
+        usuario = ""
+    return f"{_nome_do_computador()}/{usuario}"
+
+
+def _segredo_daqui(estado) -> str:
+    return (estado.get("segredos") or {}).get(_quem_sou()) or estado.get("client_secret", "")
+
+
+def _segredo_abre_aqui(estado) -> bool:
+    try:
+        return bool(_segredo_daqui(estado)) and bool(abrir_segredo(_segredo_daqui(estado)))
+    except Exception:
+        return False
+
+
+def guardar_segredo(estado, segredo: str):
+    """Guarda o Client Secret deste computador (protegido pelo Windows)."""
+    estado.setdefault("segredos", {})[_quem_sou()] = proteger_segredo(segredo)
+    antigo = estado.get("client_secret")
+    if antigo:              # do jeito antigo (um só para todos): sai, se era deste computador
+        try:
+            abrir_segredo(antigo)
+            estado.pop("client_secret", None)
+        except Exception:
+            pass
 
 
 def _dpapi(dados: bytes, abrir: bool) -> bytes:
@@ -1854,11 +1932,12 @@ def _nome_banco(info_item, conta, contas):
 
 def _segredo_guardado(estado):
     try:
-        return abrir_segredo(estado.get("client_secret", ""))
+        return abrir_segredo(_segredo_daqui(estado))
     except Exception:
         raise ErroPluggy("Não consegui abrir o Client Secret guardado: ele só abre no mesmo "
-                         "usuário do Windows em que foi colado. Clique em Configurar… e "
-                         "cole de novo.") from None
+                         "computador e usuário do Windows em que foi colado. Se esta base "
+                         "também é usada em outro computador, cada um precisa colar o seu uma "
+                         "vez: clique em Configurar… e cole o Client Secret.") from None
 
 
 _SEM_CONTAS = ("nenhuma conta. Confira se o Client ID e o Client Secret são os que aparecem "
@@ -3424,7 +3503,7 @@ class DialogoPluggy(QDialog):
         self._cid = QLineEdit(self._estado.get("client_id", ""))
         self._sec = QLineEdit()
         self._sec.setEchoMode(QLineEdit.Password)
-        if self._estado.get("client_secret"):
+        if _segredo_abre_aqui(self._estado):
             self._sec.setPlaceholderText("já guardado (deixe em branco para manter)")
         self._itens = QPlainTextEdit("\n".join(self._estado.get("itens") or []))
         self._itens.setPlaceholderText("um Item ID por linha (um para cada banco)")
@@ -3432,7 +3511,8 @@ class DialogoPluggy(QDialog):
         form.addRow("Client ID:", self._cid)
         form.addRow("Client Secret:", self._sec)
         dica = QLabel("O Client Secret fica guardado com a proteção do Windows: só o seu "
-                      "usuário do Windows, neste computador, consegue abri-lo.")
+                      "usuário do Windows, neste computador, consegue abri-lo, mesmo que o "
+                      "arquivo vá para a nuvem junto com a base.")
         dica.setWordWrap(True)
         dica.setStyleSheet("color:#607d8b; font-size:11px;")
         form.addRow("", dica)
@@ -3458,7 +3538,8 @@ class DialogoPluggy(QDialog):
         bts = QHBoxLayout()
         self._bt_apagar = _btn("Apagar estes dados", "#f44336", self._apagar, 150)
         self._bt_apagar.setVisible(bool(self._estado.get("client_id")
-                                        or self._estado.get("client_secret")))
+                                        or self._estado.get("client_secret")
+                                        or self._estado.get("segredos")))
         bts.addWidget(self._bt_apagar)
         bts.addStretch()
         self._bt_testar = _btn("Testar conexão", "#1565C0", self._testar, 140)
@@ -3481,7 +3562,7 @@ class DialogoPluggy(QDialog):
         erro = None
         if not cid:
             erro = "Cole o Client ID."
-        elif not segredo and not self._estado.get("client_secret"):
+        elif not segredo and not _segredo_abre_aqui(self._estado):
             erro = "Cole o Client Secret."
         elif not itens:
             erro = "Cole o Item ID de pelo menos um banco."
@@ -3545,7 +3626,7 @@ class DialogoPluggy(QDialog):
         estado["client_id"] = cid
         if segredo:
             try:
-                estado["client_secret"] = proteger_segredo(segredo)
+                guardar_segredo(estado, segredo)
             except Exception as e:
                 QMessageBox.critical(self, "Erro",
                                      f"Não consegui guardar o Client Secret protegido:\n{e}")
@@ -3593,12 +3674,12 @@ class DialogoPluggy(QDialog):
     def _apagar(self):
         if QMessageBox.question(
                 self, "Apagar os dados do Pluggy",
-                "Apagar deste computador o Client ID, o Client Secret e os Item IDs?\n\n"
+                "Apagar o Client ID, o Client Secret e os Item IDs?\n\n"
                 "Os lançamentos já gravados no programa continuam lá.",
                 QMessageBox.Yes | QMessageBox.No) != QMessageBox.Yes:
             return
         estado = pluggy_load()
-        for k in ("client_id", "client_secret", "itens", "nomes"):
+        for k in ("client_id", "client_secret", "segredos", "itens", "nomes"):
             estado.pop(k, None)
         try:
             pluggy_save(estado)
@@ -6634,6 +6715,7 @@ class AbaConfiguracoes(QWidget):
         DB_PATH = caminho
         cfg_save({"db_path": caminho})
         init_db()
+        trazer_pluggy_para_junto_da_base()
         self._ed_db_path.setText(DB_PATH)
         if self._on_db_trocado:
             self._on_db_trocado()
@@ -6946,6 +7028,7 @@ if __name__ == "__main__":
     if _db_salvo and os.path.isfile(_db_salvo):
         DB_PATH = _db_salvo
     init_db()
+    trazer_pluggy_para_junto_da_base()
 
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
