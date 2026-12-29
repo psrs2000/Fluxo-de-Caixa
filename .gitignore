@@ -1,6 +1,8 @@
 # Dados locais e configuração do usuário
 config.json
 dados.db
+pluggy.json
+pluggy.json.tmp
 
 # Python
 __pycache__/

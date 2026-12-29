@@ -246,7 +246,7 @@ async function importarPlanilha(input) {
     const linhas = (await lerPlanilha(arq)).filter((l) => !linhaVazia(l));
     if (!linhas.length) { alert("A planilha não tem lançamentos para importar."); return; }
     const aviso = modo === "substituir"
-      ? `ATENÇÃO: isso APAGA os ${db.registros().length} lançamentos deste aparelho${nuvemAtiva() ? ` (e do dados.db do ${nomeNuvem()}, porque a sincronização está ligada)` : ""} e importa ${linhas.length} de “${arq.name}”. Continuar?`
+      ? `ATENÇÃO: isso APAGA os ${db.registros().length} lançamentos deste aparelho${nuvemAtiva() ? ` (e do dados.db do ${nomeNuvem()}, porque a sincronização está ligada)` : ""} e também as Categorias, Sub-Categorias e Transações cadastradas, e importa ${linhas.length} de “${arq.name}”. As categorias são criadas de novo a partir da planilha, com a grafia dela. Continuar?`
       : `Acrescentar ${qtd(linhas.length)} de “${arq.name}”?`;
     if (!confirm(aviso)) return;
     const n = db.importarLinhas(linhas, modo);
