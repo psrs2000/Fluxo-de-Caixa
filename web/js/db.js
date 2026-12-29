@@ -445,7 +445,12 @@ export function importarLinhas(linhas, modo) {
 
   db.run("BEGIN");
   try {
-    if (modo === "substituir") db.run("DELETE FROM registros");
+    if (modo === "substituir") {
+      // recomeça do zero: os lançamentos e também as Categorias, Sub-Categorias e
+      // Transações cadastradas saem da planilha, com a grafia dela (senão uma grafia
+      // antiga, como "ALIMENTAÇÃO", voltaria no lugar da corrigida) — igual ao computador
+      for (const t of ["registros", "subcategorias", "categorias", "transacoes"]) db.run(`DELETE FROM ${t}`);
+    }
     const r = new Resolvedor();
     const txt = (l, c) => (c && l[c] != null ? String(l[c]).trim() : "");
     for (const l of linhas) {

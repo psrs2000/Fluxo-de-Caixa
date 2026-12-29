@@ -680,7 +680,7 @@ A aba **Arquivo** (no celular, dentro de **Mais**) é a "ponte" entre os aparelh
 |---|---|
 | **📂 Abrir dados.db** | Traz uma base inteira (por exemplo, o `dados.db` do programa do computador). **Substitui** os lançamentos deste aparelho pelos do arquivo — o app pede confirmação antes |
 | **📄 Baixar planilha modelo** | Baixa a mesma planilha modelo do programa do computador (seção 4): preencha a aba *Lançamentos* e importe com o botão abaixo |
-| **📥 Escolher planilha** | Importa uma planilha Excel ou CSV, no mesmo formato da aba Importar do computador (seção 4): **Acrescentar** aos lançamentos existentes ou **Substituir tudo** |
+| **📥 Escolher planilha** | Importa uma planilha Excel ou CSV, no mesmo formato da aba Importar do computador (seção 4): **Acrescentar** aos lançamentos existentes ou **Substituir tudo** (como o *Sobrescrever* do computador: recomeça também as Categorias, Sub-Categorias e Transações a partir da planilha, com a grafia dela) |
 | **📤 Compartilhar dados.db** | Envia uma cópia da base por WhatsApp, e-mail, Drive etc. (aparece nos aparelhos que permitem) |
 | **💾 Baixar cópia (dados.db)** | Salva uma cópia da base no aparelho |
 | **📊 Exportar para Excel** | Gera uma planilha com **todos** os lançamentos |
