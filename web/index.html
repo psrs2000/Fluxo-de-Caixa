@@ -314,6 +314,15 @@
         <p><small>0 no futuro = qualquer data futura avisa.</small></p>
       </div>
       <div class="bloco">
+        <h2>Base protegida com senha</h2>
+        <p id="s-prot-status"></p>
+        <label class="chk" id="s-prot-lembrar-l" hidden><input type="checkbox" id="s-prot-lembrar"> Lembrar a senha neste aparelho</label>
+        <p><small>A proteção é ligada no programa do computador. Com ela, o dados.db (no computador ou na
+          nuvem) e a cópia guardada neste aparelho ficam embaralhados: sem a senha ou a chave de
+          recuperação, não servem para nada. Sem “Lembrar”, o app pede a senha ao abrir e quando volta
+          depois de 5 minutos fora da tela.</small></p>
+      </div>
+      <div class="bloco" id="s-senha-bloco">
         <h2>Senha de acesso</h2>
         <p id="s-senha-status"></p>
         <p>Pedida ao abrir o app e quando ele volta depois de 5 minutos fora da tela.
@@ -385,6 +394,23 @@
       <button type="button" id="tr-esqueci" class="tr-esqueci">Esqueci a senha</button>
     </form>
   </div>
+
+  <!-- ── base protegida com senha (js/cofre.js) ──────────────────── -->
+  <dialog id="cofre" class="cofre">
+    <form id="cf-form" class="tr-caixa">
+      <div class="tr-icone" aria-hidden="true">🔐</div>
+      <h2>Base protegida</h2>
+      <p id="cf-texto" class="cf-texto"></p>
+      <label for="cf-senha" id="cf-rotulo">Senha:</label>
+      <input type="password" id="cf-senha" autocomplete="current-password" enterkeyhint="go" spellcheck="false">
+      <label class="chk cf-lembrar"><input type="checkbox" id="cf-lembrar"> Lembrar neste aparelho</label>
+      <p id="cf-erro" class="tr-erro" role="alert"></p>
+      <button class="botao primario" id="cf-ok">Abrir</button>
+      <button type="button" id="cf-trocar" class="tr-esqueci">Esqueci a senha (usar a chave de recuperação)</button>
+      <button type="button" id="cf-cancelar" class="tr-esqueci" hidden>Cancelar</button>
+      <button type="button" id="cf-apagar" class="tr-esqueci" hidden>Não tenho a senha nem a chave</button>
+    </form>
+  </dialog>
 
   <!-- ── boas-vindas (primeira vez, aparelho sem dados) ──────────── -->
   <div id="boas" class="trava boas" hidden>

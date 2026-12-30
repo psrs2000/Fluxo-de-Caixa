@@ -2,6 +2,7 @@
 // rodando no navegador (sql.js) e guardado no próprio aparelho (IndexedDB).
 
 import { parseData, normalizarData, parseValor } from "./util.js";
+import * as cripto from "./cripto.js";
 
 let SQL = null;
 let db = null;
@@ -37,12 +38,29 @@ const idbApagar = () => idb("readwrite", (s) => s.delete(IDB_CHAVE));
 export const guardarObjeto = (chave, valor) => idb("readwrite", (s) => s.put(valor, chave));
 export const lerObjeto = (chave) => idb("readonly", (s) => s.get(chave));
 export const apagarObjeto = (chave) => idb("readwrite", (s) => s.delete(chave));
+let apagouAoAbrir = false;
+/** Na abertura, a pessoa apagou os dados daqui (base protegida, sem a senha nem a chave)? */
+export const apagadoAoAbrir = () => apagouAoAbrir;
+cripto.ligarArmazenamento({ guardar: guardarObjeto, ler: lerObjeto, apagar: apagarObjeto });
+// a proteção mudou (ligada no computador, senha nova, tirada): regrava a cópia daqui do jeito novo
+cripto.aoMudar(() => { if (db) salvarAgora(); });
 
 // ── início ────────────────────────────────────────────────────────────
 export async function iniciar() {
   // eslint-disable-next-line no-undef
   SQL = await initSqlJs({ locateFile: (f) => `vendor/${f}` });
-  const bytes = await idbLer();
+  let bytes = await idbLer();
+  if (bytes && cripto.protegido(bytes)) {
+    // base protegida com senha: abre com a chave lembrada aqui ou pedindo a senha (js/cofre.js)
+    try {
+      bytes = await cripto.abrir(bytes, { motivo: "inicio" });
+    } catch (e) {
+      if (!e || !e.apagar) throw e;
+      await idbApagar();          // sem a senha nem a chave: começa vazio (e a sincronização é desligada)
+      bytes = null;
+      apagouAoAbrir = true;
+    }
+  }
   db = bytes ? new SQL.Database(bytes) : new SQL.Database();
   criarEsquema();
   migrarCadastros();
@@ -505,11 +523,17 @@ export function exportarBytes() {
   return db.export();
 }
 
+/** O dados.db para guardar fora do app (cópia, backup): embaralhado se a base é protegida. */
+export function exportarArquivo() {
+  return cripto.selar(db.export());
+}
+
 export async function apagarTudo() {
   db.close();
   db = new SQL.Database();
   criarEsquema();
   await idbApagar();
+  await cripto.esquecer();
   mudou(true, "apagar");
 }
 
@@ -540,7 +564,7 @@ function mudou(imediato = false, origem = undefined) {
 export async function salvarAgora() {
   clearTimeout(timerSalvar);
   timerSalvar = null;
-  await idbGravar(db.export());
+  await idbGravar(await cripto.selar(db.export()));
 }
 
 export function haAlteracaoPendente() {

@@ -28,6 +28,7 @@ import { juntar, acrescentarFaltantes, ehBancoFluxo, iguais, contarLancamentos }
 import { lerConfig, gravarConfig, toast, registrarCopia } from "./ui.js";
 import { esc } from "./util.js";
 import { limpar as limparDesfazer } from "./desfazer.js";
+import * as cripto from "./cripto.js";
 
 const PROVEDORES = [gdrive, onedrive, computador];
 const CHAVE = "fluxo.nuvem", OBJ_BASE = "nuvem-base", OBJ_V0 = "nuvem-v0";
@@ -67,14 +68,26 @@ export const ativo = () => { const p = prov(); return !!p && p.conectado() && !!
 export const nomeNuvem = () => nomeDe(prov());
 
 const lerObj = async (k) => { try { return (await db.lerObjeto(k)) || null; } catch (_) { return null; } };
-const lerBase = () => lerObj(OBJ_BASE);
-const gravarBase = (bytes) => db.guardarObjeto(OBJ_BASE, bytes);
+// com a base protegida, o que fica guardado aqui e o que vai para a nuvem vai embaralhado
+// (js/cripto.js); o motor abaixo só vê a base aberta
+const lerCopia = async (k) => { const b = await lerObj(k); return b ? cripto.abrirCopia(b) : null; };
+const guardarCopia = async (k, bytes) => db.guardarObjeto(k, await cripto.selar(bytes));
+const lerBase = () => lerCopia(OBJ_BASE);
+const gravarBase = (bytes) => guardarCopia(OBJ_BASE, bytes);
+/** O arquivo de lá, aberto (pede a senha se ele é protegido e a chave não está aqui). */
+const baixarAberto = async (p, m) => {
+  const plano = await cripto.abrir(await p.baixar(m), { motivo: "nuvem", pedirSenha: !semSenha });
+  semSenha = false;
+  return plano;
+};
+const enviarSelado = async (p, id, bytes, m) => p.enviar(id, await cripto.selar(bytes), m);
 
-// situação na tela: ok | enviando | offline | entrar | erro
+// situação na tela: ok | enviando | offline | entrar | erro | senha
 let sit = { tipo: "", msg: "" };
 let geracao = 0;             // conta as alterações feitas aqui (para notar as que chegam no meio do envio)
 let rodando = null, deNovo = false, timerEnvio = null, timerTentar = null, ultimaConferida = 0;
 let avisos = 0;              // quantos avisos de "chegou novidade" já foram mostrados
+let semSenha = false;        // a pessoa não digitou a senha do dados.db protegido: não pede sozinho de novo
 
 // ── o ciclo de sincronização ───────────────────────────────────────────
 /** Envia o que mudou aqui e traz o que mudou lá. Nunca roda dois ao mesmo tempo. */
@@ -112,7 +125,7 @@ async function umaRodada() {
     const g0 = geracao;
     let remoto = null, naNuvem = base;                   // naNuvem: o conteúdo que está lá agora
     if (m.cTag !== e.cTag || !base) {
-      remoto = await p.baixar(m);
+      remoto = await baixarAberto(p, m);
       if (!ehBancoFluxo(SQL, remoto)) {
         throw new Error(`O arquivo no ${p.nome} não é mais um banco do Fluxo de Caixa (dados.db).`);
       }
@@ -143,7 +156,7 @@ async function umaRodada() {
     }
     let novo;
     try {
-      novo = await p.enviar(e.arquivo.id, envio, m);
+      novo = await enviarSelado(p, e.arquivo.id, envio, m);
     } catch (err) {
       if (err instanceof ErroConflito) continue;        // mudou lá no meio-tempo: junta de novo
       throw err;
@@ -151,7 +164,7 @@ async function umaRodada() {
     await gravarBase(envio);
     if (novo.intruso) {
       // outra gravação entrou bem no meio do envio: ela é juntada na próxima rodada
-      await db.guardarObjeto(OBJ_V0, naNuvem);
+      await guardarCopia(OBJ_V0, naNuvem);
       gravar({ intruso: novo.intruso });
       deNovo = true;
     }
@@ -179,8 +192,9 @@ async function umaRodada() {
 async function recuperarAtropelo(SQL, p) {
   const e = estado();
   if (!e.intruso) return;
-  const x = await p.baixarRevisao(e.arquivo.id, e.intruso);   // sem internet: tenta depois
-  const v0 = await lerObj(OBJ_V0);
+  const xr = await p.baixarRevisao(e.arquivo.id, e.intruso);   // sem internet: tenta depois
+  const x = xr ? await cripto.abrirCopia(xr) : null;
+  const v0 = await lerCopia(OBJ_V0);
   if (x && v0 && ehBancoFluxo(SQL, x)) {
     const antes = db.registros().length;
     const r = juntar(SQL, v0, db.exportarBytes(), x);
@@ -212,6 +226,9 @@ function tratarErro(e) {
     situacao("offline", e.message);
     clearTimeout(timerTentar);
     timerTentar = setTimeout(sincronizar, 30000);
+  } else if (e instanceof cripto.ErroSenhaBase && e.cancelou) {
+    semSenha = true;                    // só pede de novo quando a pessoa tocar em "Digitar a senha"
+    situacao("senha", e.message);
   } else if (e instanceof ErroNaoAchado) {
     situacao("erro", txt(p, "naoAchado") || `O dados.db não foi encontrado no ${nomeDe(p)} (foi apagado?). Escolha o arquivo de novo.`);
   } else {
@@ -312,7 +329,7 @@ async function usarArquivo(id) {
   let m, bytes;
   try {
     m = await p.meta(id);
-    bytes = await p.baixar(m);
+    bytes = await baixarAberto(p, m);
   } catch (e) {
     alert(e.message);
     return listarPasta();
@@ -333,7 +350,7 @@ async function usarArquivo(id) {
   let versao = m;
   if (modo === "juntar") {
     try {
-      versao = await p.enviar(m.id, final, m);
+      versao = await enviarSelado(p, m.id, final, m);
     } catch (e) {
       alert(e instanceof ErroConflito ? `O arquivo acabou de mudar no ${p.nome}. Escolha-o de novo.` : e.message);
       return listarPasta();
@@ -347,7 +364,7 @@ async function usarArquivo(id) {
     versao: versao.versao, cTag: versao.cTag, pendente: false, ultimo: Date.now(), entrar: false, intruso: "",
   });
   if (versao.intruso) {             // (raríssimo) o computador gravou bem no meio do envio
-    await db.guardarObjeto(OBJ_V0, bytes);
+    await guardarCopia(OBJ_V0, bytes);
     gravar({ intruso: versao.intruso });
   }
   $("dlg-nv").close();
@@ -387,7 +404,7 @@ async function criarArquivo() {
   let novo;
   $("nv-criar").disabled = true;
   try {
-    novo = await p.criar(pasta.id, "dados.db", bytes);
+    novo = await p.criar(pasta.id, "dados.db", await cripto.selar(bytes));
   } catch (e) {
     $("nv-criar").disabled = false;
     alert(e instanceof ErroJaExiste ? `${e.message} Toque nele para usá-lo.` : e.message);
@@ -570,7 +587,7 @@ const hora = (ms) => new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit",
 
 const CHIP = {
   ok: ["Sincronizado", "ok"], enviando: ["Enviando…", "enviando"], offline: ["Sem internet", "alerta"],
-  entrar: ["Entrar de novo", "erro"], erro: ["Erro", "erro"],
+  entrar: ["Entrar de novo", "erro"], erro: ["Erro", "erro"], senha: ["Falta a senha", "erro"],
 };
 
 function desenhar() {
@@ -614,11 +631,12 @@ function desenhar() {
   $("nv-quem").title = quem ? `${maiuscula(p.contaNome)}: ${quem}` : "";
   // faixa na aba Dados quando é preciso agir
   const faixa = $("d-nuvem");
-  faixa.hidden = !(liga && (tipo === "entrar" || tipo === "erro"));
+  faixa.hidden = !(liga && (tipo === "entrar" || tipo === "erro" || tipo === "senha"));
+  const botaoSenha = '<button type="button" class="botao primario" data-senha>Digitar a senha</button>';
   if (!faixa.hidden) {
     faixa.innerHTML = `<span>${p.icone || "☁️"} ${esc(textoStatus(p, e, tipo))}</span>` + (tipo === "entrar"
       ? `<button type="button" class="primario" data-entrar>${esc(txt(p, "botaoEntrar"))}</button>`
-      : `<button type="button" data-config>Ver</button>`);
+      : tipo === "senha" ? botaoSenha : `<button type="button" data-config>Ver</button>`);
   }
   if (!con) return;
 
@@ -636,8 +654,9 @@ function desenhar() {
   $("nv-nota").textContent = txt(p, "nota");
   $("nv-agora").hidden = !e.arquivo;
   $("nv-status").innerHTML = liga ? esc(textoStatus(p, e, tipo || "ok")) +
-    (tipo === "entrar" ? ` <button type="button" class="botao primario" data-entrar>${esc(txt(p, "botaoEntrar"))}</button>` : "") : "";
-  $("nv-status").className = tipo === "erro" || tipo === "entrar" ? "neg" : "";
+    (tipo === "entrar" ? ` <button type="button" class="botao primario" data-entrar>${esc(txt(p, "botaoEntrar"))}</button>` : "") +
+    (tipo === "senha" ? " " + botaoSenha : "") : "";
+  $("nv-status").className = tipo === "erro" || tipo === "entrar" || tipo === "senha" ? "neg" : "";
   // trocar para outro provedor sem desconectar antes
   const outros = lista.filter((q) => q.id !== p.id);
   const chaveOutros = outros.map((q) => q.id).join();
@@ -656,6 +675,7 @@ function textoStatus(p, e, tipo) {
       txt(p, e.pendente ? "offlinePendente" : "offline")}`;
     case "entrar": return sit.msg || `É preciso entrar de novo na sua ${p.contaNome}.`;
     case "erro": return sit.msg;
+    case "senha": return "O dados.db está protegido com senha. Digite a senha (a mesma do programa do computador) para continuar sincronizando; as alterações daqui ficam guardadas.";
     default: return e.ultimo ? `Sincronizado (conferido às ${hora(e.ultimo)}).` : "Sincronizado.";
   }
 }
@@ -692,6 +712,7 @@ export function iniciarNuvem() {
   $("nv-trocar").onclick = () => abrirSeletor();
   $("nv-agora").onclick = async () => {
     if (estado().entrar || (sit.tipo === "entrar")) { await entrar("reentrar"); return; }
+    semSenha = false;                   // (tocou em "Sincronizar agora": pode pedir a senha)
     const a = avisos;
     // (se chegou novidade, fica o aviso dela, que diz mais)
     if (await sincronizar() && avisos === a) toast(`Sincronizado com o ${nomeNuvem()}.`);
@@ -705,6 +726,7 @@ export function iniciarNuvem() {
     const tro = ev.target.closest("[data-trocar]");
     if (tro) { trocar(tro.dataset.trocar); return; }
     if (ev.target.closest("[data-entrar]")) { entrar(estado().arquivo ? "reentrar" : "conectar"); return; }
+    if (ev.target.closest("[data-senha]")) { semSenha = false; sincronizar(); return; }
     if (ev.target.closest("#d-nuvem [data-config]")) {
       document.dispatchEvent(new CustomEvent("ir-para-aba", { detail: "config" }));
       return;
@@ -725,6 +747,12 @@ export function comecarNuvem(retorno) {
   const inicio = localStorage.getItem(CHAVE_INICIO);   // o login começou na tela de boas-vindas?
   localStorage.removeItem(CHAVE_INICIO);
   if (concluirTroca(retorno)) retorno = null;   // a troca não se completou: voltou à conexão anterior
+  if (db.apagadoAoAbrir() && estado().provedor) {
+    // apagou os dados daqui por não ter a senha: a nuvem fica como está, e a sincronização é desligada
+    desconectar(true);
+    retorno = null;
+    toast("Dados apagados deste aparelho. A sincronização foi desligada (o dados.db de lá não mudou).", null, 7000);
+  }
   const p = prov();
   if (retorno && p && retorno.provedor === p.id) {
     if (retorno.precisaEntrar) {

@@ -466,6 +466,17 @@ body.travado main, body.travado nav.abas, body.travado #toast { visibility: hidd
 .tr-caixa input { text-align: center; font-size: 18px; }
 .tr-erro { color: var(--neg); font-size: 14px; min-height: 1.2em; margin: 0; }
 .tr-esqueci { border: 0; background: none; color: var(--suave); font-size: 13px; padding: 10px; text-decoration: underline; }
+/* a senha da base protegida: uma janela por cima de tudo (sem fechar a que estiver aberta embaixo) */
+dialog.cofre {
+  width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border-radius: 0;
+  background: var(--fundo); box-shadow: none; padding: 20px;
+}
+dialog.cofre[open] { display: flex; align-items: center; justify-content: center; }
+dialog.cofre::backdrop { background: var(--fundo); }
+.cf-texto { margin: 0 0 4px; font-size: 14px; color: #455a64; }
+.tr-caixa label.cf-lembrar { display: flex; gap: 8px; align-items: center; justify-content: center; font-size: 14px; }
+.tr-caixa .cf-lembrar input { width: auto; }
+#cf-senha { letter-spacing: .5px; }
 /* ── boas-vindas ── (abaixo do aviso #toast, acima das abas; as janelas ficam por cima) */
 .boas { z-index: 15; overflow-y: auto; align-items: flex-start; }   /* centra pela margem: sem cortar o topo */
 body.boas-vindas main, body.boas-vindas nav.abas { visibility: hidden; }

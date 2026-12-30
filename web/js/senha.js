@@ -4,6 +4,7 @@
 // porque no celular ele quase nunca é "fechado" de verdade.
 
 import * as db from "./db.js";
+import * as cripto from "./cripto.js";
 import { toast } from "./ui.js";
 
 const CHAVE = "fluxo.auth";
@@ -79,7 +80,8 @@ export function iniciarSenha() {
   let escondidoEm = null;
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") { escondidoEm = Date.now(); return; }
-    if (escondidoEm && temSenha() && Date.now() - escondidoEm > MINUTOS_TRAVA * 60000) pedirSenha();
+    // com a base protegida, quem pede a senha é o js/cofre.js
+    if (escondidoEm && temSenha() && !cripto.ativa() && Date.now() - escondidoEm > MINUTOS_TRAVA * 60000) pedirSenha();
     escondidoEm = null;
   });
 }

@@ -2,6 +2,7 @@
 // exportar para Excel, instalar o app e apagar os dados do aparelho.
 
 import * as db from "./db.js";
+import * as cripto from "./cripto.js";
 import { parseData, esc } from "./util.js";
 import { toast, registrarCopia } from "./ui.js";
 import { ativo as nuvemAtiva, nomeNuvem } from "./nuvem.js";
@@ -118,14 +119,14 @@ function podeCompartilhar() {
   return !!(navigator.canShare && navigator.canShare({ files: [teste] }));
 }
 
-function baixarDb() {
-  baixar(new Blob([db.exportarBytes()], { type: "application/x-sqlite3" }), nomeArquivo("db"));
+async function baixarDb() {
+  baixar(new Blob([await db.exportarArquivo()], { type: "application/x-sqlite3" }), nomeArquivo("db"));
   registrarCopia();
 }
 
 async function compartilharDb() {
   await db.salvarAgora();
-  const arq = new File([db.exportarBytes()], "dados.db", { type: "application/octet-stream" });
+  const arq = new File([await db.exportarArquivo()], "dados.db", { type: "application/octet-stream" });
   try {
     await navigator.share({ files: [arq], title: "Fluxo de Caixa — dados.db" });
     registrarCopia();
@@ -137,7 +138,7 @@ async function compartilharDb() {
 /** Cópia de segurança: compartilha (celular) ou baixa o dados.db. */
 export async function fazerCopia() {
   if (podeCompartilhar()) await compartilharDb();
-  else baixarDb();
+  else await baixarDb();
 }
 
 /** Abre um dados.db escolhido no aparelho. Devolve true se abriu. */
@@ -145,16 +146,25 @@ export async function abrirDb(input) {
   const arq = input.files[0];
   input.value = "";
   if (!arq) return false;
-  const bytes = await arq.arrayBuffer();
+  let bytes = new Uint8Array(await arq.arrayBuffer());
+  const protegido = cripto.protegido(bytes);
   // confere a "assinatura" do SQLite antes de perguntar qualquer coisa
-  const cab = new TextDecoder("latin1").decode(new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength)));
-  if (cab !== "SQLite format 3\0") {
+  const cab = new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(16, bytes.byteLength)));
+  if (!protegido && cab !== "SQLite format 3\0") {
     alert("Este arquivo não é um banco do Fluxo de Caixa (dados.db).");
     return false;
   }
   const n = db.registros().length;
   const nuvem = nuvemAtiva() ? `\n\nCOM A SINCRONIZAÇÃO LIGADA, isso substitui também os dados do dados.db do ${nomeNuvem()}.` : "";
   if ((n || nuvem) && !confirm(`Isso SUBSTITUI os ${n} lançamentos deste aparelho pelos do arquivo “${arq.name}”. Continuar?${nuvem}\n\nDica: antes, use “Baixar cópia” se quiser guardar os atuais.`)) return false;
+  try {
+    // com a sincronização ligada, a proteção é a do dados.db de lá; sem ela, a do arquivo aberto
+    const segue = !nuvemAtiva();
+    if (protegido || segue) bytes = await cripto.abrir(bytes, { motivo: "arquivo", segue });
+  } catch (e) {
+    alert(e.message);
+    return false;
+  }
   try {
     db.abrirArquivo(bytes);
     registrarCopia();      // a base veio de um arquivo que existe fora do aparelho

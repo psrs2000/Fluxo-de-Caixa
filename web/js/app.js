@@ -10,6 +10,8 @@ import { iniciarCategorias } from "./categorias.js";
 import { iniciarArquivo } from "./arquivo.js";
 import { iniciarConfig } from "./config.js";
 import { iniciarSenha, pedirSenha } from "./senha.js";
+import { iniciarCofre } from "./cofre.js";
+import * as cripto from "./cripto.js";
 import { iniciarBackup } from "./backup.js";
 import { voltaDoLogin, renovarNaAbertura, iniciarNuvem, comecarNuvem } from "./nuvem.js";
 import { deveMostrar, mostrarBoasVindas } from "./boasvindas.js";
@@ -39,6 +41,7 @@ async function iniciar() {
     retornoLogin = await voltaDoLogin();   // voltando do login (Google / Microsoft)?
     // o acesso ao Google Drive vence em 1 hora: se venceu, vai renová-lo e volta já
     if (!retornoLogin && renovarNaAbertura()) return;
+    iniciarCofre();                        // base protegida: a tela que pede a senha
     await db.iniciar();
     iniciarDados();
     iniciarDesfazer();
@@ -87,7 +90,7 @@ async function iniciar() {
 
   document.getElementById("carregando").hidden = true;
   iniciarSenha();
-  await pedirSenha();              // só se houver senha definida
+  if (!cripto.ativa()) await pedirSenha();   // só se houver senha definida (a base protegida já pediu a dela)
   document.querySelector("main").hidden = false;
   document.querySelector("nav.abas").hidden = false;
   mostrarAba(lerConfig("fluxo.app", { aba: "dados" }).aba);
