@@ -47,6 +47,8 @@ Arquivos da pasta `web/`:
 | `js/gdrive.js`, `js/onedrive.js` | Conversa com o Google Drive e com o OneDrive (login, listar, baixar, enviar) |
 | `js/computador.js` | Conversa com o programa do computador, pelo Tailscale (pareamento, baixar, enviar) |
 | `js/juntar.js` | Junção de três vias de dois `dados.db` (sem tela; dá para testar fora do navegador) |
+| `js/cripto.js` | Base protegida com senha: o mesmo formato do programa do computador, com WebCrypto (seção 7.5). Sem tela; dá para usar no Node |
+| `js/cofre.js` | A tela que pede a senha da base protegida (e a trava depois de 5 minutos fora da tela) |
 | `js/nuvem-erros.js`, `ui.js`, `util.js`, `mostrar.js` | Erros da nuvem, avisos, utilidades, janela "Mostrar itens" |
 | `vendor/` | sql.js e SheetJS (com as licenças) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Service worker, dados de instalação e ícones |
@@ -262,12 +264,15 @@ Texto que pode ser usado na explicação:
 | IndexedDB | `dados.db` | O banco atual deste aparelho |
 | IndexedDB | `nuvem-base` | A **última versão em comum** com a nuvem (a "base" da junção) |
 | IndexedDB | `nuvem-v0` | Temporário: a versão da nuvem antes de um envio em que outro aparelho gravou junto (Google Drive) |
+| IndexedDB | `cripto-chave` | Só com a base protegida e **Lembrar neste aparelho**: `{id, chave}`, a chave dos dados como `CryptoKey` **não extraível** (seção 7.5) |
 | localStorage | `fluxo.nuvem` | Nuvem escolhida, arquivo (id, nome, caminho), versão conhecida (`versao`/`cTag`), se há alterações pendentes, hora da última conferência, se é preciso entrar de novo |
 | localStorage | `fluxo.gdrive` / `fluxo.onedrive` | Token e conta de cada nuvem (nome e e-mail, lidos no login; o e-mail aparece no topo, em `#nv-quem`, enquanto a sincronização está ligada) |
 | localStorage | `fluxo.nuvem.troca` | Temporário: a conexão anterior (o `fluxo.nuvem` de antes), durante a troca para uma nuvem cujo login sai do app |
 | localStorage | `fluxo.computador` | Endereço do computador, código de pareamento e nome do computador (`fluxo.computador.endereco` guarda o último endereço, para preencher a janela depois de desconectar) |
 | localStorage | `fluxo.nuvem.inicio` | Temporário: o login começou na tela de boas-vindas (seção 7.4) |
 | localStorage | `fluxo.boasVindas` | `{"semConta": true}` depois de **Começar sem conta**: a tela de boas-vindas não aparece mais neste aparelho |
+
+Com a base protegida com senha, `dados.db`, `nuvem-base` e `nuvem-v0` ficam guardados **embaralhados** (no mesmo formato do arquivo).
 
 ### 7.2 Uma rodada de sincronização
 
@@ -299,6 +304,22 @@ O resultado é **a versão da nuvem com as alterações deste aparelho aplicadas
 Aparece ao abrir o app (depois da senha, se houver) quando o aparelho **não tem lançamentos**, **não tem sincronização ligada** e a pessoa não escolheu **Começar sem conta** — ou quando um login começado nela foi cancelado ou deu erro. As opções vêm de `provedoresParaInicio()` (só as **nuvens** configuradas — o computador/Tailscale fica de fora de propósito, nas Configurações, para não confundir quem não o conhece; a primeira é o botão principal), mais **Abrir um arquivo dados.db** e **Começar sem conta**.
 
 **Continuar com Google** (`conectarDoInicio` em `js/nuvem.js`) grava `fluxo.nuvem.inicio` e faz o mesmo "conectar" das Configurações. Na volta do login, `comecarNuvem` lê e apaga essa marca: fica na aba **Dados** (e não em Configurações) e abre o seletor com `sozinho: true` — havendo **um** `dados.db` criado pelo app, ele é usado sem esperar o toque; vários, a lista; nenhum, o botão de criar. Se a conta já estava conectada sem arquivo (a pessoa fechou o seletor), o botão abre o seletor direto, sem novo login. A tela fecha quando surgem lançamentos (`db.aoMudar`) ou a sincronização liga (evento `nuvem-ligada`, disparado por `usarArquivo` e `criarArquivo`).
+
+### 7.5 A base protegida com senha (`js/cripto.js`)
+
+A proteção é ligada no programa do computador; a web só abre e grava a base protegida, **no mesmo formato**:
+
+```
+FLUXOCX1 | tamanho do cabeçalho (4 bytes, big-endian) | cabeçalho (JSON) | iv (12 bytes) | SQLite cifrado
+```
+
+- **Dados:** AES-256-GCM com a **chave dos dados** (32 bytes aleatórios). O AAD é tudo o que vem antes do iv (a marca, o tamanho e o cabeçalho): mexer no cabeçalho também invalida o arquivo. Cada gravação usa um iv novo.
+- **Cabeçalho:** `{"formato":1,"id":…,"chaves":[…]}`. A chave dos dados vai cifrada duas vezes: uma pela **senha** e outra pela **chave de recuperação** (`tipo`: `senha` / `recuperacao`), cada uma com PBKDF2-SHA256 (600.000 iterações, sal de 16 bytes) e AES-GCM (AAD `FLUXOCX1-chave`). A senha é normalizada em NFC; a chave de recuperação, em maiúsculas, só letras e números. Trocar a senha muda só o cabeçalho; o `id` muda só quando a proteção é ligada de novo.
+- **No navegador:** a chave dos dados é importada como `CryptoKey` **não extraível** (`crypto.subtle`), e só ela fica na memória. Com **Lembrar neste aparelho**, essa `CryptoKey` é guardada no IndexedDB (`cripto-chave`): o navegador a usa, mas nem o próprio app consegue ler o valor.
+- **Onde entra:** `db.js` grava no IndexedDB com `cripto.selar()` e, ao iniciar, abre com `cripto.abrir()` (chave em uso → chave lembrada → pede a senha pelo `cofre.js`). `exportarArquivo()` dá o arquivo para a aba Arquivo e o backup automático. Em `nuvem.js`, `baixarAberto` abre o que vem da nuvem e `enviarSelado`/`criar` mandam embaralhado com o **cabeçalho do arquivo mais recente**; o motor de sincronização e a junção (`juntar.js`) só veem a base aberta.
+- **A proteção segue o arquivo:** se o `dados.db` da sincronização chega protegido, o aparelho passa a guardar e enviar protegido; se chega comum (proteção tirada no computador), volta a guardar comum; se chega com outro `id` (protegido de novo, com outra senha), pede a senha. Com o cabeçalho novo (senha trocada), a cópia do aparelho é regravada com ele.
+- **Sem a senha:** se a pessoa cancela, a situação vira `senha` (**Falta a senha**) e as conferências automáticas não pedem de novo; o botão **Digitar a senha** (ou **Sincronizar agora**) pede.
+- **No programa do computador** (`_BaseProtegida` em `tabela_dinamica.py`): a base fica numa única conexão SQLite **em memória** (`deserialize`, Python 3.11+); cada `commit` regrava o arquivo inteiro, embaralhado, de forma atômica (arquivo temporário + `os.replace`). O servidor do Tailscale devolve e recebe o arquivo embaralhado e recusa um arquivo sem a proteção (versão web antiga) ou com outra chave. A biblioteca é a `cryptography`.
 
 ---
 
@@ -376,7 +397,7 @@ Erros: `412` → junta de novo; `401` → **Código novo**; falha de rede, `502`
 
 O service worker guarda os arquivos do app no cache. Para os aparelhos receberem uma alteração:
 
-1. Em `web/sw.js`, mude **`VERSAO`** (ex.: `"fluxo-web-0.7.7"` → `"fluxo-web-0.7.8"`). Se criou um arquivo novo, inclua-o na lista **`ARQUIVOS`**.
+1. Em `web/sw.js`, mude **`VERSAO`** (ex.: `"fluxo-web-0.8.0"` → `"fluxo-web-0.8.1"`). Se criou um arquivo novo, inclua-o na lista **`ARQUIVOS`**.
 2. Em `web/js/config.js`, mude **`VERSAO_APP`** (é o número que aparece em Configurações).
 3. Grave no ramo publicado (`main`). O GitHub Pages publica em 1 ou 2 minutos.
 
