@@ -63,7 +63,7 @@ export function fazerBackup({ pedir = false, forcar = false } = {}) {
       const nome = nomeArquivo();
       const arq = await h.getFileHandle(nome, { create: true });
       const w = await arq.createWritable();
-      await w.write(db.exportarBytes());
+      await w.write(await db.exportarArquivo());   // embaralhado, se a base é protegida
       await w.close();
       // só os 10 mais recentes, pelo nome (que tem data e hora), como no desktop
       const nomes = [];
