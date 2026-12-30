@@ -63,6 +63,12 @@ nav.abas button[aria-current="page"] { color: var(--azul); font-weight: 600; }
 nav.abas button[aria-current="page"] span { filter: none; opacity: 1; }
 
 main { max-width: 1100px; margin: 0 auto; padding: 10px; }
+/* Tabela, Dashboard e Médias usam a largura da tela do computador (como no programa);
+   as listas e os formulários das outras abas continuam numa faixa no meio */
+body[data-aba="pivot"] main, body[data-aba="dash"] main, body[data-aba="medias"] main { max-width: 1800px; }
+@media (min-width: 1000px) {
+  body[data-aba="pivot"] main, body[data-aba="dash"] main, body[data-aba="medias"] main { padding: 10px 16px; }
+}
 #aba-dados { padding-bottom: 72px; }   /* espaço para o botão + */
 
 /* ── filtros ────────────────────────────────────────────────────────── */

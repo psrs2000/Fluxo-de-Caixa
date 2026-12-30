@@ -7,7 +7,7 @@ import { fazerCopia } from "./arquivo.js";
 import { temSenha, definirSenha, removerSenha } from "./senha.js";
 import * as cripto from "./cripto.js";
 
-export const VERSAO_APP = "0.8.0";
+export const VERSAO_APP = "0.8.1";
 const PADRAO = { avisoPassado: 400, avisoFuturo: 0, lembreteDias: 7 };
 const DIA = 86400000;
 const $ = (id) => document.getElementById(id);
