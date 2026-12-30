@@ -25,6 +25,7 @@ function mostrarAba(nome) {
   if (!ABAS.includes(nome)) nome = "dados";
   if (nome === "mais" && largo.matches) nome = "cat";        // tela larga não tem "Mais"
   for (const a of ABAS) document.getElementById(`aba-${a}`).hidden = a !== nome;
+  document.body.dataset.aba = nome;          // (as abas de análise usam a tela larga inteira: css)
   for (const b of document.querySelectorAll("nav.abas button")) {
     const atual = b.dataset.aba === nome || (b.dataset.aba === "mais" && DO_MAIS.has(nome));
     if (atual) b.setAttribute("aria-current", "page");
