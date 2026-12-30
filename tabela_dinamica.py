@@ -199,9 +199,518 @@ class _Conexao(sqlite3.Connection):
 def conectar():
     """Abre o dados.db. Use sempre esta função (e feche a conexão logo depois)."""
     global _mudanca_de_fora
+    if _BASE is not None:
+        return _BASE.emprestar()
     if _assinatura_propria is not None and _assinatura_db() != _assinatura_propria:
         _mudanca_de_fora = True     # mudou por fora desde a última vez: a tela precisa recarregar
     return sqlite3.connect(DB_PATH, factory=_Conexao)
+
+
+# ═══════════════════════════════════════════════════════════
+#  PROTEÇÃO COM SENHA (o dados.db embaralhado)
+# ═══════════════════════════════════════════════════════════
+# Com a proteção ligada, o dados.db é gravado embaralhado (AES-256-GCM): sem a
+# senha ou a chave de recuperação, o arquivo não serve para nada, mesmo numa pasta
+# da nuvem. O programa abre a base na memória (nunca fica uma cópia aberta no
+# disco) e refaz o arquivo embaralhado a cada gravação.
+#
+# O arquivo:  FLUXOCX1 | tamanho do cabeçalho (4 bytes) | cabeçalho (JSON) |
+#             iv (12 bytes) | a base SQLite cifrada com a chave dos dados (+16)
+# A chave dos dados é sorteada uma vez e vai no cabeçalho duas vezes: cifrada pela
+# senha e pela chave de recuperação (PBKDF2-SHA256). Trocar a senha só refaz o
+# cabeçalho. A versão web lê e grava o mesmo formato (web/js/cripto.js).
+
+try:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.exceptions import InvalidTag
+except Exception:               # sem o pacote, a proteção fica indisponível
+    AESGCM = None
+
+    class InvalidTag(Exception):
+        pass
+
+CRIPTO_MAGICA = b"FLUXOCX1"
+CRIPTO_ITERACOES = 600_000
+_AAD_CHAVE = b"FLUXOCX1-chave"
+_AAD_PLUGGY = b"FLUXOCX1-pluggy"
+SENHA_MINIMA = 6
+_BASE = None                    # a base protegida aberta (_BaseProtegida), ou None
+
+
+class ErroSenha(Exception):
+    """Erro da proteção já explicado em português, para mostrar na tela."""
+
+
+def cripto_indisponivel() -> str:
+    """"" se dá para usar a proteção com senha; senão, o porquê."""
+    if AESGCM is None:
+        return ("Para usar a proteção com senha, o programa precisa do pacote "
+                "cryptography (no terminal: pip install cryptography).")
+    if not hasattr(sqlite3.Connection, "serialize"):
+        return "Para usar a proteção com senha, o programa precisa do Python 3.11 ou mais novo."
+    return ""
+
+
+def arquivo_protegido(caminho) -> bool:
+    try:
+        with open(caminho, "rb") as f:
+            return f.read(len(CRIPTO_MAGICA)) == CRIPTO_MAGICA
+    except OSError:
+        return False
+
+
+def base_protegida() -> bool:
+    return _BASE is not None
+
+
+def _b64(b) -> str:
+    return base64.b64encode(b).decode("ascii")
+
+
+def _senha_nfc(senha) -> str:
+    return unicodedata.normalize("NFC", senha or "")
+
+
+def nova_chave_de_recuperacao() -> str:
+    """30 letras e números (150 bits), em grupos de 5: fácil de copiar à mão."""
+    c = "".join(secrets.choice(_LETRAS_CODIGO) for _ in range(30))
+    return "-".join(c[i:i + 5] for i in range(0, 30, 5))
+
+
+def _chave_derivada(segredo, sal, iteracoes):
+    return hashlib.pbkdf2_hmac("sha256", segredo.encode("utf-8"), sal, iteracoes, 32)
+
+
+def _embrulhar(chave, tipo, segredo) -> dict:
+    sal, iv = secrets.token_bytes(16), secrets.token_bytes(12)
+    kek = _chave_derivada(segredo, sal, CRIPTO_ITERACOES)
+    return {"tipo": tipo, "kdf": "pbkdf2-sha256", "iteracoes": CRIPTO_ITERACOES,
+            "sal": _b64(sal), "iv": _b64(iv), "chave": _b64(AESGCM(kek).encrypt(iv, chave, _AAD_CHAVE))}
+
+
+def _desembrulhar(item, segredo):
+    try:
+        kek = _chave_derivada(segredo, base64.b64decode(item["sal"]), int(item["iteracoes"]))
+        chave = AESGCM(kek).decrypt(base64.b64decode(item["iv"]), base64.b64decode(item["chave"]),
+                                    _AAD_CHAVE)
+        return chave if len(chave) == 32 else None
+    except (InvalidTag, KeyError, ValueError, TypeError):
+        return None
+
+
+def _cabecalho_bytes(cab) -> bytes:
+    return json.dumps(cab, separators=(",", ":"), sort_keys=True).encode("utf-8")
+
+
+def novo_cabecalho(chave, senha, recuperacao, ident=None) -> dict:
+    return {"formato": 1, "id": ident or secrets.token_hex(16),
+            "chaves": [_embrulhar(chave, "senha", _senha_nfc(senha)),
+                       _embrulhar(chave, "recuperacao", _normalizar_codigo(recuperacao))]}
+
+
+def ler_cabecalho(arq: bytes):
+    """(cabeçalho, bytes do cabeçalho) de um arquivo protegido."""
+    if arq[:8] != CRIPTO_MAGICA:
+        raise ErroSenha("Este arquivo não é uma base protegida com senha.")
+    n = int.from_bytes(arq[8:12], "big")
+    if n <= 0 or 12 + n + 12 + 16 > len(arq):
+        raise ErroSenha("O arquivo da base está danificado (ou incompleto).")
+    cab_bytes = bytes(arq[12:12 + n])
+    try:
+        cab = json.loads(cab_bytes.decode("utf-8"))
+        if not isinstance(cab, dict) or not cab.get("id") or not isinstance(cab.get("chaves"), list):
+            raise ValueError
+    except ValueError:
+        raise ErroSenha("O arquivo da base está danificado (ou incompleto).")
+    if int(cab.get("formato") or 0) > 1:
+        raise ErroSenha("Esta base foi protegida por uma versão mais nova do programa. "
+                        "Atualize o programa para abri-la.")
+    return cab, cab_bytes
+
+
+def montar_arquivo(dados: bytes, chave: bytes, cab_bytes: bytes) -> bytes:
+    pre = CRIPTO_MAGICA + len(cab_bytes).to_bytes(4, "big") + cab_bytes
+    iv = secrets.token_bytes(12)
+    return pre + iv + AESGCM(chave).encrypt(iv, bytes(dados), pre)
+
+
+def decifrar_arquivo(arq: bytes, chave: bytes) -> bytes:
+    _, cab_bytes = ler_cabecalho(arq)
+    n = 12 + len(cab_bytes)
+    try:
+        return AESGCM(chave).decrypt(bytes(arq[n:n + 12]), bytes(arq[n + 12:]), bytes(arq[:n]))
+    except InvalidTag:
+        raise ErroSenha("A chave não abre este arquivo (ou ele está danificado).")
+
+
+def chave_do_cabecalho(cab, senha=None, recuperacao=None):
+    """A chave dos dados, aberta pela senha ou pela chave de recuperação (ou None)."""
+    for item in cab.get("chaves", []):
+        if senha is not None and item.get("tipo") == "senha":
+            k = _desembrulhar(item, _senha_nfc(senha))
+        elif recuperacao is not None and item.get("tipo") == "recuperacao":
+            k = _desembrulhar(item, _normalizar_codigo(recuperacao))
+        else:
+            continue
+        if k:
+            return k
+    return None
+
+
+def _sqlite_utilizavel(dados) -> bytes:
+    b = bytearray(dados)
+    if len(b) < 100 or bytes(b[:16]) != b"SQLite format 3\x00":
+        raise ErroSenha("O conteúdo da base não é um banco de dados SQLite.")
+    if b[18] == 2 or b[19] == 2:          # modo WAL: na memória, o modo normal
+        b[18] = b[19] = 1
+    return bytes(b)
+
+
+class _ConexaoProtegida(sqlite3.Connection):
+    """A base protegida, aberta na memória: uma só conexão para o programa todo.
+    "Fechar" só a devolve; ao gravar (commit), o arquivo embaralhado é refeito."""
+
+    def commit(self):
+        super().commit()
+        if _BASE is not None and _BASE.con is self:
+            _BASE.gravar_se_mudou()
+
+    def close(self):
+        b = _BASE
+        if b is None or b.con is not self:
+            super().close()
+            return
+        b.abertas = max(0, b.abertas - 1)
+        if b.abertas == 0:
+            if self.in_transaction:
+                super().rollback()          # como fechar sem gravar, num arquivo
+            b.gravar_se_mudou()
+
+    def fechar_de_vez(self):
+        super().close()
+
+
+class _BaseProtegida:
+    def __init__(self, caminho, chave, cab, cab_bytes, dados):
+        self.caminho = os.path.abspath(caminho)
+        self.chave, self.cab, self.cab_bytes = chave, cab, cab_bytes
+        self.abertas = 0
+        self.pendente = False               # não conseguiu gravar o arquivo: tenta de novo
+        self.con = sqlite3.connect(":memory:", factory=_ConexaoProtegida)
+        self._carregar(dados)
+
+    @property
+    def id(self):
+        return self.cab["id"]
+
+    def _estado(self):
+        return (self.con.total_changes,
+                self.con.execute("PRAGMA schema_version").fetchone()[0])
+
+    def _carregar(self, dados):
+        self.con.deserialize(_sqlite_utilizavel(dados))
+        self._resumo = hashlib.sha256(self.con.serialize()).digest()
+        self._marca = self._estado()
+
+    def emprestar(self):
+        """(conectar) A conexão da base; antes, traz o que mudou por fora (a nuvem)."""
+        global _mudanca_de_fora
+        if (not self.con.in_transaction and not self.pendente and _assinatura_propria is not None
+                and _assinatura_db() not in (None, _assinatura_propria)):
+            if self.recarregar_de_fora():
+                _mudanca_de_fora = True
+        if _BASE is not self:               # a proteção foi desligada em outro aparelho
+            return conectar()
+        self.abertas += 1
+        return self.con
+
+    def recarregar_de_fora(self) -> bool:
+        """O arquivo mudou sem ter sido o programa (o celular, pela nuvem): lê de novo."""
+        global _BASE
+        ultimo = None
+        for tentativa in range(4):
+            try:
+                with open(self.caminho, "rb") as f:
+                    arq = f.read()
+                if not arq.startswith(CRIPTO_MAGICA):
+                    # desligaram a proteção em outro aparelho: segue com o arquivo comum
+                    _sqlite_utilizavel(arq)
+                    if self.abertas:
+                        return False        # alguém ainda está usando a base: na próxima
+                    _pluggy_tirar_protecao(self)
+                    self.con.fechar_de_vez()
+                    _BASE = None
+                    _anotar_gravacao_propria()
+                    return True
+                cab, cab_bytes = ler_cabecalho(arq)
+                if cab["id"] != self.id:
+                    raise ErroSenha("A base foi protegida de novo em outro aparelho, com outra senha. "
+                                    "Feche o programa e abra de novo.")
+                dados = decifrar_arquivo(arq, self.chave)
+                try:
+                    self._carregar(dados)
+                except sqlite3.OperationalError:
+                    return False            # uma consulta ainda aberta: na próxima vez
+                self.cab, self.cab_bytes = cab, cab_bytes   # ex.: a senha trocada em outro aparelho
+                _anotar_gravacao_propria()
+                return True
+            except (OSError, ErroSenha) as e:
+                ultimo = e
+                if isinstance(e, ErroSenha) and "outra senha" in str(e):
+                    raise
+                time.sleep(0.3)             # a nuvem ainda está trocando o arquivo
+        raise ErroSenha("Não consegui ler o dados.db, que acabou de mudar (a nuvem pode estar "
+                        f"trocando o arquivo). Tente de novo daqui a pouco.\n\n{ultimo}")
+
+    def gravar_se_mudou(self, forcar=False):
+        if not forcar and not self.pendente and self._estado() == self._marca:
+            return
+        dados = self.con.serialize()
+        resumo = hashlib.sha256(dados).digest()
+        self._marca = self._estado()
+        if resumo == self._resumo and not forcar and not self.pendente:
+            return
+        self.escrever(dados)
+        self._resumo = resumo
+
+    def escrever(self, dados):
+        arq = montar_arquivo(dados, self.chave, self.cab_bytes)
+        tmp = self.caminho + ".tmp"
+        try:
+            with open(tmp, "wb") as f:
+                f.write(arq)
+                f.flush()
+                os.fsync(f.fileno())
+            for tentativa in range(10):
+                try:
+                    os.replace(tmp, self.caminho)
+                    break
+                except PermissionError:     # a nuvem está com o arquivo aberto
+                    if tentativa == 9:
+                        raise
+                    time.sleep(0.2)
+        except OSError as e:
+            self.pendente = True
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            raise ErroSenha(f"Não consegui gravar o dados.db protegido: {e}")
+        self.pendente = False
+        _anotar_gravacao_propria()
+
+    def bytes_do_arquivo(self) -> bytes:
+        with open(self.caminho, "rb") as f:
+            return f.read()
+
+    def fechar(self):
+        try:
+            if self.con.in_transaction:
+                self.con.rollback()
+            self.gravar_se_mudou()
+        finally:
+            self.con.fechar_de_vez()
+
+
+def abrir_base_protegida(caminho, senha=None, recuperacao=None, chave=None):
+    """Abre a base protegida (passa a ser a base do programa). Dá ErroSenha se a
+    senha (ou a chave) não abre o arquivo."""
+    global _BASE
+    erro = cripto_indisponivel()
+    if erro:
+        raise ErroSenha(erro)
+    with open(caminho, "rb") as f:
+        arq = f.read()
+    cab, cab_bytes = ler_cabecalho(arq)
+    if chave is None:
+        chave = chave_do_cabecalho(cab, senha, recuperacao)
+        if chave is None:
+            raise ErroSenha("Chave de recuperação errada." if recuperacao is not None
+                            else "Senha errada.")
+    dados = decifrar_arquivo(arq, chave)
+    nova = _BaseProtegida(caminho, chave, cab, cab_bytes, dados)
+    fechar_base_protegida()
+    _BASE = nova
+    _anotar_gravacao_propria()
+    return nova
+
+
+def fechar_base_protegida():
+    global _BASE
+    b, _BASE = _BASE, None
+    if b is not None:
+        b.fechar()
+
+
+def _pode_lembrar() -> bool:
+    return os.name == "nt"          # a chave lembrada fica com a proteção do Windows
+
+
+def _lembradas() -> dict:
+    d = cfg_load().get("bases_lembradas")
+    return d if isinstance(d, dict) else {}
+
+
+def lembrar_chave_aqui(sim=True):
+    """Lembra (ou esquece) a chave da base aberta neste computador e usuário do Windows."""
+    if _BASE is None:
+        return
+    d = _lembradas()
+    if sim and _pode_lembrar():
+        d[_BASE.id] = proteger_segredo(_b64(_BASE.chave))
+    else:
+        d.pop(_BASE.id, None)
+    cfg_save({"bases_lembradas": d})
+
+
+def chave_lembrada_aqui() -> bool:
+    return _BASE is not None and _BASE.id in _lembradas()
+
+
+def abrir_com_chave_lembrada(caminho) -> bool:
+    """Abre a base protegida com a chave lembrada neste computador, se houver."""
+    try:
+        with open(caminho, "rb") as f:
+            cab, _ = ler_cabecalho(f.read(4096 + 64))
+        guardada = _lembradas().get(cab["id"])
+        if not guardada:
+            return False
+        abrir_base_protegida(caminho, chave=base64.b64decode(abrir_segredo(guardada)))
+        return True
+    except Exception:
+        return False
+
+
+def _copias_de_backup():
+    pasta = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "backups")
+    try:
+        return [os.path.join(pasta, n) for n in sorted(os.listdir(pasta))
+                if n.lower().endswith(".db")]
+    except OSError:
+        return []
+
+
+def _proteger_copias(chave, cab_bytes):
+    """Embaralha, com a mesma chave, as cópias desta base na pasta backups."""
+    feitas = 0
+    for caminho in _copias_de_backup():
+        try:
+            with open(caminho, "rb") as f:
+                dados = f.read()
+            if dados[:16] != b"SQLite format 3\x00":
+                continue
+            tmp = caminho + ".tmp"
+            with open(tmp, "wb") as f:
+                f.write(montar_arquivo(dados, chave, cab_bytes))
+            os.replace(tmp, caminho)
+            feitas += 1
+        except OSError:
+            pass
+    return feitas
+
+
+def ligar_protecao(senha, recuperacao, lembrar=False):
+    """Passa a gravar o dados.db embaralhado. Devolve quantas cópias de backup
+    também foram protegidas."""
+    global _BASE
+    erro = cripto_indisponivel()
+    if erro:
+        raise ErroSenha(erro)
+    if _BASE is not None:
+        raise ErroSenha("A base já está protegida com senha.")
+    if len(senha or "") < SENHA_MINIMA:
+        raise ErroSenha(f"A senha precisa ter pelo menos {SENHA_MINIMA} letras ou números.")
+    estado_pluggy = pluggy_load()
+    src = sqlite3.connect(DB_PATH, timeout=10)
+    mem = sqlite3.connect(":memory:")
+    try:
+        src.backup(mem)
+        dados = mem.serialize()
+    finally:
+        mem.close()
+        src.close()
+    chave = secrets.token_bytes(32)
+    cab = novo_cabecalho(chave, senha, recuperacao)
+    cab_bytes = _cabecalho_bytes(cab)
+    nova = _BaseProtegida(DB_PATH, chave, cab, cab_bytes, dados)
+    nova.escrever(dados)
+    _BASE = nova
+    copias = _proteger_copias(chave, cab_bytes)
+    if estado_pluggy:
+        pluggy_save(estado_pluggy)          # agora embaralhado
+    lembrar_chave_aqui(lembrar)
+    cfg = cfg_load()
+    if cfg.get("auth"):                     # a senha antiga, só de acesso, não é mais preciso
+        cfg.pop("auth", None)
+        try:
+            with open(CFG_PATH, "w", encoding="utf-8") as f:
+                json.dump(cfg, f, indent=2)
+        except OSError:
+            pass
+    return copias
+
+
+def _trocar_chave_no_cabecalho(tipo, segredo):
+    b = _BASE
+    chaves = [c for c in b.cab["chaves"] if c.get("tipo") != tipo]
+    chaves.append(_embrulhar(b.chave, tipo, segredo))
+    cab = dict(b.cab, chaves=sorted(chaves, key=lambda c: c.get("tipo") != "senha"))
+    b.cab, b.cab_bytes = cab, _cabecalho_bytes(cab)
+    b.gravar_se_mudou(forcar=True)
+
+
+def trocar_senha(nova):
+    if _BASE is None:
+        raise ErroSenha("A base não está protegida com senha.")
+    if len(nova or "") < SENHA_MINIMA:
+        raise ErroSenha(f"A senha precisa ter pelo menos {SENHA_MINIMA} letras ou números.")
+    _trocar_chave_no_cabecalho("senha", _senha_nfc(nova))
+
+
+def trocar_chave_de_recuperacao(nova):
+    if _BASE is None:
+        raise ErroSenha("A base não está protegida com senha.")
+    _trocar_chave_no_cabecalho("recuperacao", _normalizar_codigo(nova))
+
+
+def confere_senha(senha) -> bool:
+    return _BASE is not None and chave_do_cabecalho(_BASE.cab, senha=senha) == _BASE.chave
+
+
+def desligar_protecao():
+    """Volta a gravar o dados.db comum (sem senha)."""
+    global _BASE
+    b = _BASE
+    if b is None:
+        return
+    if b.con.in_transaction:
+        b.con.rollback()
+    estado_pluggy = pluggy_load()
+    dados = b.con.serialize()
+    tmp = b.caminho + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(dados)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, b.caminho)
+    lembrar_chave_aqui(False)
+    _BASE = None
+    b.con.fechar_de_vez()
+    _anotar_gravacao_propria()
+    if estado_pluggy:
+        _gravar_json(_pluggy_path(), estado_pluggy)     # sem embaralhar
+
+
+def _pluggy_tirar_protecao(base):
+    """(a proteção foi desligada em outro aparelho) Deixa o pluggy.json comum."""
+    try:
+        with open(_pluggy_path(), "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, dict) and (d.get("protegido") or {}).get("base") == base.id:
+            estado = _pluggy_decifrar(d["protegido"], base)
+            _gravar_json(_pluggy_path(), estado)
+    except Exception:
+        pass
 
 
 # ── cópias de conflito da nuvem ───────────────────────────
@@ -246,7 +755,7 @@ def lancamentos_so_na_copia(caminho_copia):
     con = conectar()
     no_principal = Counter(_chave_lancamento(r) for r in con.execute(sel))
     con.close()
-    copia = sqlite3.connect(caminho_copia)
+    copia = abrir_copia(caminho_copia)
     try:
         linhas = copia.execute(sel).fetchall()
     finally:
@@ -331,6 +840,9 @@ def _versao_bytes(dados):
 
 def _ler_banco():
     """Bytes do dados.db, lidos com o banco travado para leitura (nenhuma gravação no meio)."""
+    if _BASE is not None:               # protegida: o arquivo embaralhado, como está no disco
+        _BASE.gravar_se_mudou()
+        return _BASE.bytes_do_arquivo()
     con = sqlite3.connect(DB_PATH, timeout=10)
     try:
         con.execute("BEGIN")
@@ -367,7 +879,7 @@ def _copia_antes_do_celular(n_novo):
     por dia, e sempre que a troca levaria muitos lançamentos embora."""
     pasta = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "backups")
     try:
-        con = sqlite3.connect(DB_PATH, timeout=5)
+        con = conectar() if _BASE is not None else sqlite3.connect(DB_PATH, timeout=5)
         n_atual = con.execute("SELECT COUNT(*) FROM registros").fetchone()[0]
         con.close()
     except sqlite3.Error:
@@ -388,13 +900,13 @@ def _copia_antes_do_celular(n_novo):
     while os.path.exists(destino):
         destino = os.path.join(pasta, f"antes_do_celular_{datetime.datetime.now():%Y%m%d_%H%M%S}_{n}.db")
         n += 1
-    src = sqlite3.connect(DB_PATH, timeout=5)
-    dst = sqlite3.connect(destino)
-    try:
-        src.backup(dst)
-    finally:
-        dst.close()
-        src.close()
+    if _BASE is not None:               # protegida: a cópia também vai embaralhada
+        shutil.copy2(DB_PATH, destino)
+        src = None
+    else:
+        src = sqlite3.connect(DB_PATH, timeout=5)
+    if src is not None:
+        _copiar_sqlite(src, destino)
     existentes = sorted(f for f in os.listdir(pasta)
                         if f.startswith("antes_do_celular_") and f.endswith(".db"))
     for antigo in existentes[:-5]:
@@ -404,10 +916,83 @@ def _copia_antes_do_celular(n_novo):
             pass
 
 
+def _copiar_sqlite(src, destino):
+    dst = sqlite3.connect(destino)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+
+
+def abrir_copia(caminho):
+    """Abre uma cópia do dados.db (ex.: a de conflito da nuvem) só para ler. Se ela
+    está protegida, é aberta na memória com a chave da base aberta."""
+    if not arquivo_protegido(caminho):
+        return sqlite3.connect(caminho)
+    with open(caminho, "rb") as f:
+        arq = f.read()
+    cab, _ = ler_cabecalho(arq)
+    if _BASE is None or cab["id"] != _BASE.id:
+        raise ErroSenha("Esta cópia está protegida com a senha de outra base.")
+    con = sqlite3.connect(":memory:")
+    con.deserialize(_sqlite_utilizavel(decifrar_arquivo(arq, _BASE.chave)))
+    return con
+
+
+def _conferir_tabelas(src):
+    if src.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+        raise ValueError("o arquivo recebido está danificado.")
+    tabelas = {r[0] for r in src.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    faltam = [t for t in _TABELAS_FLUXO if t not in tabelas]
+    if faltam:
+        raise ValueError("o arquivo recebido não é um dados.db do Fluxo de Caixa "
+                         f"(faltam as tabelas {', '.join(faltam)}).")
+    return src.execute("SELECT COUNT(*) FROM registros").fetchone()[0]
+
+
+def _gravar_protegido_recebido(dados):
+    """(base protegida) O celular manda o arquivo embaralhado com a mesma chave."""
+    b = _BASE
+    if not bytes(dados[:8]) == CRIPTO_MAGICA:
+        raise ValueError("a base deste computador está protegida com senha, e o arquivo "
+                         "veio sem a proteção. Atualize a versão web e tente de novo.")
+    try:
+        cab, cab_bytes = ler_cabecalho(dados)
+        if cab["id"] != b.id:
+            raise ErroSenha("outra base")
+        plano = decifrar_arquivo(dados, b.chave)
+    except ErroSenha:
+        raise ValueError("o arquivo recebido foi protegido com outra senha.")
+    teste = sqlite3.connect(":memory:")
+    try:
+        teste.deserialize(_sqlite_utilizavel(plano))
+        n_novo = _conferir_tabelas(teste)
+    except (sqlite3.Error, ErroSenha):
+        raise ValueError("o arquivo recebido está danificado.")
+    finally:
+        teste.close()
+    try:
+        _copia_antes_do_celular(n_novo)
+    except (OSError, sqlite3.Error):
+        pass
+    if b.con.in_transaction:
+        raise TimeoutError("o programa está gravando")
+    b._carregar(plano)
+    b.cab, b.cab_bytes = cab, cab_bytes
+    b.escrever(plano)
+
+
 def _gravar_banco_recebido(dados):
     """Troca o conteúdo do dados.db pelo que veio do celular, depois de conferir
     que é um banco do Fluxo de Caixa inteiro. Grava pelo próprio SQLite (com
     diário): se o computador desligar no meio, o arquivo antigo é recuperado."""
+    if _BASE is not None:
+        _gravar_protegido_recebido(dados)
+        return
+    if bytes(dados[:8]) == CRIPTO_MAGICA:
+        raise ValueError("o arquivo veio protegido com senha, e a base deste computador não está. "
+                         "Ligue a proteção no programa do computador.")
     b = bytearray(dados)
     if len(b) < 100 or bytes(b[:16]) != b"SQLite format 3\x00":
         raise ValueError("o arquivo recebido não é um banco de dados SQLite.")
@@ -419,15 +1004,7 @@ def _gravar_banco_recebido(dados):
             f.write(b)
         src = sqlite3.connect(tmp)
         try:
-            if src.execute("PRAGMA quick_check").fetchone()[0] != "ok":
-                raise ValueError("o arquivo recebido está danificado.")
-            tabelas = {r[0] for r in src.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'")}
-            faltam = [t for t in _TABELAS_FLUXO if t not in tabelas]
-            if faltam:
-                raise ValueError("o arquivo recebido não é um dados.db do Fluxo de Caixa "
-                                 f"(faltam as tabelas {', '.join(faltam)}).")
-            n_novo = src.execute("SELECT COUNT(*) FROM registros").fetchone()[0]
+            n_novo = _conferir_tabelas(src)
             try:
                 _copia_antes_do_celular(n_novo)
             except (OSError, sqlite3.Error):
@@ -1492,7 +2069,14 @@ def trazer_pluggy_de_volta_para_o_programa():
 _PLUGGY_GUARDA_DIAS = 550       # depois disso, esquece quais lançamentos já trouxe
 
 
-def pluggy_load() -> dict:
+def _pluggy_decifrar(protegido, base) -> dict:
+    bruto = base64.b64decode(protegido["dados"])
+    d = json.loads(AESGCM(base.chave).decrypt(bruto[:12], bruto[12:], _AAD_PLUGGY).decode("utf-8"))
+    return d if isinstance(d, dict) else {}
+
+
+def _pluggy_cru():
+    """O conteúdo do pluggy.json como está no disco (ou {})."""
     try:
         caminho = _pluggy_path()
         if not os.path.exists(caminho):
@@ -1504,13 +2088,45 @@ def pluggy_load() -> dict:
         return {}
 
 
-def pluggy_save(estado: dict):
-    caminho = _pluggy_path()
-    existia = os.path.exists(caminho)
+def pluggy_de_outra_base() -> bool:
+    """O pluggy.json está embaralhado com a chave de outra base protegida."""
+    p = _pluggy_cru().get("protegido")
+    return bool(p) and (_BASE is None or p.get("base") != _BASE.id)
+
+
+def pluggy_load() -> dict:
+    d = _pluggy_cru()
+    p = d.get("protegido")
+    if not p:
+        return d
+    if _BASE is None or p.get("base") != _BASE.id:
+        return {}                   # é de outra base protegida (veja pluggy_de_outra_base)
+    try:
+        return _pluggy_decifrar(p, _BASE)
+    except Exception:
+        return {}
+
+
+def _gravar_json(caminho, conteudo):
     tmp = caminho + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(estado, f, ensure_ascii=False, indent=1)
+        json.dump(conteudo, f, ensure_ascii=False, indent=1)
     os.replace(tmp, caminho)
+
+
+def pluggy_save(estado: dict):
+    if pluggy_de_outra_base():
+        raise ErroPluggy("O Buscar no banco deste programa está guardado com a senha de outra "
+                         "base protegida. Abra aquela base para usá-lo.")
+    caminho = _pluggy_path()
+    existia = os.path.exists(caminho)
+    conteudo = estado
+    if _BASE is not None:           # com a base protegida, o pluggy.json vai embaralhado junto
+        iv = secrets.token_bytes(12)
+        cifra = AESGCM(_BASE.chave).encrypt(
+            iv, json.dumps(estado, ensure_ascii=False).encode("utf-8"), _AAD_PLUGGY)
+        conteudo = {"protegido": {"base": _BASE.id, "dados": _b64(iv + cifra)}}
+    _gravar_json(caminho, conteudo)
     junto = None if existia else _pluggy_junto_da_base()
     if junto:
         try:
@@ -4403,7 +5019,18 @@ class AbaImport(QWidget):
         quando = estado.get("ultima_busca_em")
         self._mostrar_banco(f"Última busca: {quando}." if quando else "", "#607d8b")
 
+    def _pluggy_de_outra_base(self):
+        if not pluggy_de_outra_base():
+            return False
+        QMessageBox.information(
+            self, "Buscar no banco",
+            "Os códigos do Buscar no banco deste programa estão guardados com a senha de outra "
+            "base protegida. Abra aquela base (Configurações > Banco de Dados) para usá-los.")
+        return True
+
     def _configurar_pluggy(self):
+        if self._pluggy_de_outra_base():
+            return
         dlg = DialogoPluggy(self)
         if dlg.exec_() != QDialog.Accepted:
             return
@@ -4412,6 +5039,8 @@ class AbaImport(QWidget):
             self._mostrar_banco("Pronto! Agora é só clicar em Buscar no banco.", "#1b5e20")
 
     def _buscar_no_banco(self):
+        if self._pluggy_de_outra_base():
+            return
         estado = pluggy_load()
         if not pluggy_configurado(estado):
             self._configurar_pluggy()
@@ -6576,6 +7205,273 @@ class AbaTendencias(QWidget):
 
 
 # ═══════════════════════════════════════════════════════════
+#  JANELAS DA PROTEÇÃO COM SENHA
+# ═══════════════════════════════════════════════════════════
+
+def _campo_senha(dica=""):
+    ed = QLineEdit()
+    ed.setEchoMode(QLineEdit.Password)
+    ed.setPlaceholderText(dica)
+    return ed
+
+
+class DialogoNovaSenha(QDialog):
+    """Pede senha atual, chave de recuperação e/ou senha nova (com a repetição).
+    `acao(dlg)` roda ao clicar no botão; um ErroSenha aparece na própria janela."""
+
+    def __init__(self, titulo, texto, acao, parent=None, pedir_atual=False,
+                 pedir_recuperacao=False, pedir_nova=True, mostrar_lembrar=False,
+                 botao="Continuar", cor_botao="#1b5e20"):
+        super().__init__(parent)
+        self._acao = acao
+        self.setWindowTitle(titulo)
+        self.setModal(True)
+        self.setMinimumWidth(480)
+        lay = QVBoxLayout(self)
+        lay.addWidget(_rotulo(texto))
+        form = QFormLayout()
+        self._atual = _campo_senha() if pedir_atual else None
+        self._recuperacao = None
+        if pedir_recuperacao:
+            self._recuperacao = QLineEdit()
+            self._recuperacao.setPlaceholderText("XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX")
+            self._recuperacao.setFont(QFont("Consolas", 11))
+        self._nova = _campo_senha(f"pelo menos {SENHA_MINIMA} letras ou números") if pedir_nova else None
+        self._repetir = _campo_senha() if pedir_nova else None
+        if self._atual is not None:
+            form.addRow("Senha atual:", self._atual)
+        if self._recuperacao is not None:
+            form.addRow("Chave de recuperação:", self._recuperacao)
+        if self._nova is not None:
+            form.addRow("Senha nova:" if (pedir_atual or pedir_recuperacao) else "Senha:", self._nova)
+            form.addRow("Repita a senha:", self._repetir)
+        lay.addLayout(form)
+        self._lembrar = QCheckBox("Lembrar neste computador (não pedir a senha ao abrir o programa)")
+        self._lembrar.setVisible(mostrar_lembrar and _pode_lembrar())
+        lay.addWidget(self._lembrar)
+        self._erro = _rotulo("")
+        self._erro.setStyleSheet("color:#c62828;")
+        lay.addWidget(self._erro)
+        botoes = QHBoxLayout()
+        botoes.addStretch()
+        cancelar = QPushButton("Cancelar")
+        cancelar.clicked.connect(self.reject)
+        botoes.addWidget(cancelar)
+        self._ok = _btn(botao, cor_botao, self._confirmar, 120)
+        self._ok.setDefault(True)
+        botoes.addWidget(self._ok)
+        lay.addLayout(botoes)
+        primeiro = next(c for c in (self._atual, self._recuperacao, self._nova) if c is not None)
+        primeiro.setFocus()
+
+    def senha_atual(self):
+        return self._atual.text() if self._atual is not None else ""
+
+    def recuperacao(self):
+        return self._recuperacao.text() if self._recuperacao is not None else ""
+
+    def senha(self):
+        return self._nova.text() if self._nova is not None else ""
+
+    def lembrar(self):
+        return not self._lembrar.isHidden() and self._lembrar.isChecked()
+
+    def _confirmar(self):
+        if self._atual is not None and not self._atual.text():
+            self._erro.setText("Digite a senha atual.")
+            return
+        if self._recuperacao is not None and len(_normalizar_codigo(self._recuperacao.text())) != 30:
+            self._erro.setText("A chave de recuperação tem 30 letras e números (6 grupos de 5).")
+            return
+        if self._nova is not None:
+            if len(self._nova.text()) < SENHA_MINIMA:
+                self._erro.setText(f"A senha precisa ter pelo menos {SENHA_MINIMA} letras ou números.")
+                return
+            if self._nova.text() != self._repetir.text():
+                self._erro.setText("As duas senhas não são iguais.")
+                return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            self._acao(self)
+        except ErroSenha as e:
+            self._erro.setText(str(e))
+            return
+        except (OSError, sqlite3.Error) as e:
+            self._erro.setText(f"Não deu certo: {e}")
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.accept()
+
+
+class DialogoChaveRecuperacao(QDialog):
+    """Mostra a chave de recuperação; só continua depois de a pessoa dizer que guardou."""
+
+    def __init__(self, chave, parent=None):
+        super().__init__(parent)
+        self._chave = chave
+        self.setWindowTitle("Guarde a chave de recuperação")
+        self.setModal(True)
+        self.setMinimumWidth(560)
+        lay = QVBoxLayout(self)
+        lay.addWidget(_rotulo(
+            "Esta é a <b>chave de recuperação</b> da sua base. Se você esquecer a senha, é com "
+            "ela que a base abre. <b>Sem a senha e sem esta chave, ninguém consegue abrir a "
+            "base — nem você.</b>"))
+        rot = QLabel(chave)
+        rot.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        rot.setAlignment(Qt.AlignCenter)
+        rot.setStyleSheet("font-family:Consolas,'Courier New',monospace; font-size:20px; "
+                          "font-weight:bold; letter-spacing:1px; padding:14px; "
+                          "background:#f1f8e9; border:1px solid #aed581; border-radius:6px;")
+        lay.addWidget(rot)
+        lay.addWidget(_rotulo(
+            "Anote num papel ou imprima e guarde num lugar seguro. Se salvar em arquivo, não "
+            "deixe junto da base (nem na mesma pasta da nuvem)."))
+        linha = QHBoxLayout()
+        linha.addWidget(_btn("Copiar", "#1565C0", self._copiar, 100))
+        linha.addWidget(_btn("Salvar em arquivo...", "#1565C0", self._salvar, 170))
+        linha.addStretch()
+        lay.addLayout(linha)
+        self._msg = QLabel("")
+        self._msg.setStyleSheet("color:#1b5e20;")
+        lay.addWidget(self._msg)
+        self._guardei = QCheckBox("Guardei a chave de recuperação num lugar seguro")
+        lay.addWidget(self._guardei)
+        botoes = QHBoxLayout()
+        botoes.addStretch()
+        cancelar = QPushButton("Cancelar")
+        cancelar.clicked.connect(self.reject)
+        botoes.addWidget(cancelar)
+        self._ok = _btn("Continuar", "#1b5e20", self.accept, 120)
+        self._ok.setEnabled(False)
+        self._guardei.toggled.connect(self._ok.setEnabled)
+        botoes.addWidget(self._ok)
+        lay.addLayout(botoes)
+
+    def _copiar(self):
+        QApplication.clipboard().setText(self._chave)
+        self._msg.setText("Copiada. Cole num lugar seguro (e não deixe só na área de transferência).")
+
+    def _salvar(self):
+        pasta = os.path.join(os.path.expanduser("~"), "Documents")
+        if not os.path.isdir(pasta):
+            pasta = os.path.expanduser("~")
+        destino, _ = QFileDialog.getSaveFileName(
+            self, "Salvar a chave de recuperação",
+            os.path.join(pasta, "Chave de recuperação - Fluxo de Caixa.txt"), "Texto (*.txt)")
+        if not destino:
+            return
+        if os.path.normcase(os.path.dirname(os.path.abspath(destino))) == \
+                os.path.normcase(os.path.dirname(os.path.abspath(DB_PATH))):
+            QMessageBox.warning(self, "Chave de recuperação",
+                                "Não salve a chave na mesma pasta da base: quem pegar a pasta "
+                                "teria a base e a chave. Escolha outro lugar.")
+            return
+        with open(destino, "w", encoding="utf-8") as f:
+            f.write("Fluxo de Caixa — chave de recuperação da base\n"
+                    f"Base: {os.path.basename(DB_PATH)}\n"
+                    f"Criada em: {datetime.datetime.now():%d/%m/%Y %H:%M}\n\n"
+                    f"{self._chave}\n\n"
+                    "Use esta chave se esquecer a senha (botão \"Esqueci a senha\").\n")
+        self._msg.setText(f"Salva em {destino}.")
+
+
+class DialogoAbrirBase(QDialog):
+    """Pede a senha da base protegida (ao abrir o programa ou ao trocar de base)."""
+
+    def __init__(self, caminho, parent=None):
+        super().__init__(parent)
+        self._caminho = caminho
+        self.setWindowTitle("Base protegida com senha")
+        self.setModal(True)
+        self.setMinimumWidth(440)
+        lay = QVBoxLayout(self)
+        lay.addWidget(_rotulo(f"A base <b>{html_escape(os.path.basename(caminho))}</b> está "
+                              "protegida. Digite a senha para abrir."))
+        self._senha = _campo_senha("senha")
+        self._senha.returnPressed.connect(self._abrir)
+        lay.addWidget(self._senha)
+        self._lembrar = QCheckBox("Lembrar neste computador")
+        self._lembrar.setVisible(_pode_lembrar())
+        lay.addWidget(self._lembrar)
+        self._erro = _rotulo("")
+        self._erro.setStyleSheet("color:#c62828;")
+        lay.addWidget(self._erro)
+        botoes = QHBoxLayout()
+        esqueci = QPushButton("Esqueci a senha")
+        esqueci.setFlat(True)
+        esqueci.setCursor(Qt.PointingHandCursor)
+        esqueci.setStyleSheet("QPushButton{color:#1565C0; text-decoration:underline; border:none;}")
+        esqueci.clicked.connect(self._recuperar)
+        botoes.addWidget(esqueci)
+        botoes.addStretch()
+        cancelar = QPushButton("Cancelar")
+        cancelar.clicked.connect(self.reject)
+        botoes.addWidget(cancelar)
+        self._ok = _btn("Abrir", "#1b5e20", self._abrir, 100)
+        botoes.addWidget(self._ok)
+        lay.addLayout(botoes)
+        self._senha.setFocus()
+
+    def _abrir(self):
+        if not self._senha.text():
+            self._erro.setText("Digite a senha.")
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            abrir_base_protegida(self._caminho, senha=self._senha.text())
+        except ErroSenha as e:
+            self._erro.setText(str(e))
+            self._senha.selectAll()
+            self._senha.setFocus()
+            return
+        except (OSError, sqlite3.Error) as e:
+            self._erro.setText(f"Não consegui abrir o arquivo: {e}")
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not self._lembrar.isHidden() and self._lembrar.isChecked():
+            lembrar_chave_aqui(True)
+        self.accept()
+
+    def _recuperar(self):
+        caminho = self._caminho
+
+        def acao(dlg):
+            abrir_base_protegida(caminho, recuperacao=dlg.recuperacao())
+            trocar_senha(dlg.senha())
+            if dlg.lembrar():
+                lembrar_chave_aqui(True)
+
+        dlg = DialogoNovaSenha(
+            "Esqueci a senha",
+            "Digite a <b>chave de recuperação</b> (a que você guardou quando protegeu a base) "
+            "e escolha uma senha nova. A chave de recuperação continua a mesma.",
+            acao, self, pedir_recuperacao=True, mostrar_lembrar=True, botao="Abrir")
+        if dlg.exec_() == QDialog.Accepted:
+            self.accept()
+
+
+def preparar_base(parent=None) -> bool:
+    """Antes de usar o DB_PATH: se é uma base protegida, abre com a chave lembrada
+    neste computador ou pedindo a senha. False = a pessoa desistiu."""
+    if not arquivo_protegido(DB_PATH):
+        return True
+    if _BASE is not None and _mesmo_arquivo(_BASE.caminho, DB_PATH):
+        return True
+    erro = cripto_indisponivel()
+    if erro:
+        QMessageBox.critical(parent, "Base protegida com senha",
+                             f"O arquivo {os.path.basename(DB_PATH)} está protegido com senha, "
+                             f"mas este programa não consegue abri-lo.\n\n{erro}")
+        return False
+    if abrir_com_chave_lembrada(DB_PATH):
+        return True
+    return DialogoAbrirBase(DB_PATH, parent).exec_() == QDialog.Accepted
+
+
+# ═══════════════════════════════════════════════════════════
 #  ABA CONFIGURAÇÕES
 # ═══════════════════════════════════════════════════════════
 
@@ -6614,7 +7510,10 @@ class AbaConfiguracoes(QWidget):
         # ── Celular (Tailscale) ─────────────────────────────
         root.addWidget(self._montar_celular())
 
-        # ── Senha de acesso ─────────────────────────────────
+        # ── Proteção com senha ──────────────────────────────
+        root.addWidget(self._montar_protecao())
+
+        # ── Senha de acesso (só sem a proteção disponível) ──
         grp_senha = QGroupBox("Senha de Acesso ao Programa")
         lay_senha = QFormLayout(grp_senha)
         self._ed_senha1 = QLineEdit(); self._ed_senha1.setEchoMode(QLineEdit.Password)
@@ -6629,6 +7528,7 @@ class AbaConfiguracoes(QWidget):
         self._lbl_status_senha = QLabel()
         lay_senha.addRow("", self._lbl_status_senha)
         root.addWidget(grp_senha)
+        grp_senha.setVisible(bool(cripto_indisponivel()))   # com a proteção, ela não é preciso
         self._atualizar_status_senha()
 
         # ── Backup ───────────────────────────────────────────
@@ -6893,17 +7793,164 @@ class AbaConfiguracoes(QWidget):
             QMessageBox.Yes | QMessageBox.No)
         if resp != QMessageBox.Yes:
             return
+        antigo = DB_PATH
         DB_PATH = caminho
+        if arquivo_protegido(caminho):
+            if not preparar_base(self):
+                DB_PATH = antigo            # desistiu: continua na base de antes
+                return
+        else:
+            fechar_base_protegida()
         cfg_save({"db_path": caminho})
         init_db()
         trazer_pluggy_de_volta_para_o_programa()
         self._ed_db_path.setText(DB_PATH)
+        self._mostrar_protecao()
         if self._on_db_trocado:
             self._on_db_trocado()
         QMessageBox.information(self, "Banco de dados", "Banco de dados trocado com sucesso.")
 
+    # ── proteção com senha ─────────────────────────────────
+    def _montar_protecao(self):
+        grp = QGroupBox("Proteger a base com senha")
+        lay = QVBoxLayout(grp)
+        self._lbl_protecao = _rotulo("")
+        lay.addWidget(self._lbl_protecao)
+        linha = QHBoxLayout()
+        self._bt_proteger = _btn("Proteger com senha...", "#1b5e20", self._proteger, 180)
+        self._bt_trocar_senha = _btn("Trocar a senha...", "#1565C0", self._trocar_senha_base, 150)
+        self._bt_nova_chave = _btn("Nova chave de recuperação...", "#1565C0", self._nova_chave, 230)
+        self._bt_desproteger = _btn("Tirar a proteção...", "#c62828", self._desproteger, 160)
+        for bt in (self._bt_proteger, self._bt_trocar_senha, self._bt_nova_chave, self._bt_desproteger):
+            linha.addWidget(bt)
+        linha.addStretch()
+        lay.addLayout(linha)
+        self._chk_lembrar = QCheckBox("Lembrar a senha neste computador (não pedir ao abrir o programa)")
+        self._chk_lembrar.toggled.connect(self._mudou_lembrar)
+        lay.addWidget(self._chk_lembrar)
+        self._linha_antiga = QWidget()
+        hl = QHBoxLayout(self._linha_antiga)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.addWidget(_rotulo("Há também uma <b>senha de acesso</b> antiga: ela só impede de abrir o "
+                             "programa, e o dados.db continua legível por fora."), 1)
+        hl.addWidget(_btn("Remover a senha antiga", "#c62828", self._remover_senha, 190))
+        lay.addWidget(self._linha_antiga)
+        self._mostrar_protecao()
+        return grp
+
+    def _mostrar_protecao(self):
+        erro = cripto_indisponivel()
+        prot = base_protegida()
+        if prot:
+            txt = ("<b style='color:#1b5e20'>A base está protegida.</b> O dados.db é gravado "
+                   "embaralhado: só abre com a senha ou com a chave de recuperação, mesmo numa "
+                   "pasta da nuvem. O pluggy.json e as cópias de backup também.")
+        else:
+            txt = ("<b>A base não está protegida:</b> quem tiver o arquivo dados.db (por exemplo, "
+                   "numa pasta da nuvem) consegue ler os seus lançamentos. Com a senha, ele passa "
+                   "a ser gravado embaralhado.")
+            if erro:
+                txt += f"<br><span style='color:#c62828'>{html_escape(erro)}</span>"
+        self._lbl_protecao.setText(txt)
+        self._bt_proteger.setVisible(not prot)
+        self._bt_proteger.setEnabled(not erro)
+        for bt in (self._bt_trocar_senha, self._bt_nova_chave, self._bt_desproteger):
+            bt.setVisible(prot)
+        self._chk_lembrar.setVisible(prot and _pode_lembrar())
+        self._chk_lembrar.blockSignals(True)
+        self._chk_lembrar.setChecked(chave_lembrada_aqui())
+        self._chk_lembrar.blockSignals(False)
+        self._linha_antiga.setVisible(bool(cfg_load().get("auth")) and not erro)
+
+    def _proteger(self):
+        dlg = DialogoNovaSenha(
+            "Proteger a base com senha",
+            "O dados.db passa a ser gravado <b>embaralhado</b>: sem a senha, o arquivo não serve "
+            "para nada, mesmo numa pasta da nuvem. Depois, o programa mostra uma "
+            "<b>chave de recuperação</b>, que abre a base se você esquecer a senha.",
+            lambda d: None, self, mostrar_lembrar=True)
+        if dlg.exec_() != QDialog.Accepted:
+            return
+        chave = nova_chave_de_recuperacao()
+        if DialogoChaveRecuperacao(chave, self).exec_() != QDialog.Accepted:
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            n = ligar_protecao(dlg.senha(), chave, dlg.lembrar())
+        except (ErroSenha, OSError, sqlite3.Error) as e:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.critical(self, "Proteger a base", f"Não deu certo: {e}")
+            return
+        QApplication.restoreOverrideCursor()
+        self._mostrar_protecao()
+        msg = "Pronto: a base está protegida com senha."
+        if n:
+            msg += f"\n\nAs cópias da pasta backups ({n}) também foram protegidas."
+        msg += ("\n\nNo celular, atualize a versão web antes de sincronizar: ela vai pedir a "
+                "mesma senha.\n\nSe o dados.db fica numa pasta do Google Drive (ou do OneDrive), "
+                "a nuvem ainda guarda por alguns dias as versões antigas do arquivo, sem a "
+                "proteção. Para apagá-las, no site do Drive: botão direito no dados.db > "
+                "Informações do arquivo > Gerenciar versões.")
+        QMessageBox.information(self, "Proteger a base", msg)
+
+    def _conferir_atual(self, dlg):
+        if not confere_senha(dlg.senha_atual()):
+            raise ErroSenha("A senha atual está errada.")
+
+    def _trocar_senha_base(self):
+        def acao(dlg):
+            self._conferir_atual(dlg)
+            trocar_senha(dlg.senha())
+
+        dlg = DialogoNovaSenha("Trocar a senha", "A chave de recuperação continua a mesma.",
+                               acao, self, pedir_atual=True, botao="Trocar")
+        if dlg.exec_() == QDialog.Accepted:
+            QMessageBox.information(self, "Trocar a senha",
+                                    "Senha trocada. No celular, use a senha nova.")
+
+    def _nova_chave(self):
+        dlg = DialogoNovaSenha(
+            "Nova chave de recuperação",
+            "Uma chave de recuperação nova substitui a antiga, que deixa de abrir a base. "
+            "Digite a senha atual para continuar.",
+            self._conferir_atual, self, pedir_atual=True, pedir_nova=False)
+        if dlg.exec_() != QDialog.Accepted:
+            return
+        chave = nova_chave_de_recuperacao()
+        if DialogoChaveRecuperacao(chave, self).exec_() != QDialog.Accepted:
+            return
+        try:
+            trocar_chave_de_recuperacao(chave)
+        except (ErroSenha, OSError) as e:
+            QMessageBox.critical(self, "Nova chave de recuperação", f"Não deu certo: {e}")
+            return
+        QMessageBox.information(self, "Nova chave de recuperação",
+                                "Pronto: vale a chave nova. A antiga não abre mais a base.")
+
+    def _desproteger(self):
+        def acao(dlg):
+            self._conferir_atual(dlg)
+            desligar_protecao()
+
+        dlg = DialogoNovaSenha(
+            "Tirar a proteção",
+            "O dados.db volta a ser gravado <b>sem embaralhar</b>: quem tiver o arquivo consegue "
+            "ler os seus lançamentos. As cópias da pasta backups continuam protegidas (abrem com "
+            "a senha). Digite a senha atual para continuar.",
+            acao, self, pedir_atual=True, pedir_nova=False, botao="Tirar a proteção",
+            cor_botao="#c62828")
+        if dlg.exec_() == QDialog.Accepted:
+            self._mostrar_protecao()
+            QMessageBox.information(self, "Tirar a proteção",
+                                    "Pronto: a base não está mais protegida com senha.")
+
+    def _mudou_lembrar(self, sim):
+        lembrar_chave_aqui(sim)
+
     # ── senha de acesso ────────────────────────────────────
     def _atualizar_status_senha(self):
+        if hasattr(self, "_linha_antiga"):
+            self._mostrar_protecao()
         if cfg_load().get("auth"):
             self._lbl_status_senha.setText("Senha de acesso está ATIVA.")
             self._lbl_status_senha.setStyleSheet("color:#1b5e20; font-weight:bold;")
@@ -7104,6 +8151,10 @@ class MainWindow(QMainWindow):
         }})
         self._aba_config.encerrar()
         fazer_backup_automatico()
+        try:
+            fechar_base_protegida()         # grava o que faltou (se faltou)
+        except (ErroSenha, OSError, sqlite3.Error):
+            pass
         event.accept()
 
     def _on_tab(self, idx):
@@ -7152,9 +8203,16 @@ class MainWindow(QMainWindow):
         if QApplication.activeModalWidget() is not None:
             return                      # não recarrega por baixo de uma janela aberta
         try:
-            con = sqlite3.connect(DB_PATH, timeout=1)
+            if _BASE is not None:       # protegida: lê o arquivo embaralhado de novo
+                con = conectar()
+            else:
+                con = sqlite3.connect(DB_PATH, timeout=1)
             con.execute("SELECT COUNT(*) FROM registros").fetchone()
             con.close()
+        except ErroSenha as e:
+            if "outra senha" in str(e):
+                self.statusBar().showMessage(str(e), 15000)
+            return                      # ainda sendo gravado: tenta na próxima
         except sqlite3.Error:
             return                      # ainda sendo gravado: tenta na próxima
         self._sig_vista = None
@@ -7172,8 +8230,11 @@ class MainWindow(QMainWindow):
                 continue
             try:
                 extras = lancamentos_so_na_copia(copia)
-            except sqlite3.Error:
+            except (sqlite3.Error, OSError):
                 continue                # ainda não dá para ler: tenta depois
+            except ErroSenha:
+                self._conflitos_adiados.add(copia)  # de outra base protegida: não é desta
+                continue
             if not extras:
                 try:
                     guardar_copia_de_conflito(copia)
@@ -7208,14 +8269,16 @@ if __name__ == "__main__":
     _db_salvo = _cfg_inicial.get("db_path")
     if _db_salvo and os.path.isfile(_db_salvo):
         DB_PATH = _db_salvo
-    init_db()
-    trazer_pluggy_de_volta_para_o_programa()
 
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     aplicar_tema(app)
 
-    if not _verificar_login():
+    if not preparar_base():         # base protegida: pede a senha (ou usa a lembrada)
+        sys.exit(0)
+    init_db()
+    trazer_pluggy_de_volta_para_o_programa()
+    if not base_protegida() and not _verificar_login():
         sys.exit(0)
 
     win = montar_janela(app)
