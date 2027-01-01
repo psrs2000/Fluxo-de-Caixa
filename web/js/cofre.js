@@ -9,8 +9,8 @@ const MINUTOS_TRAVA = 5;
 const $ = (id) => document.getElementById(id);
 
 const TEXTOS = {
-  inicio: "Os dados deste aparelho estão protegidos com senha (a mesma do programa do computador).",
-  nuvem: "O dados.db da sincronização está protegido com senha. Digite a senha (a mesma do programa do computador).",
+  inicio: "Os dados deste aparelho estão protegidos com senha.",
+  nuvem: "O dados.db da sincronização está protegido com senha. Digite a senha da base (a mesma dos outros aparelhos).",
   arquivo: "Este arquivo está protegido com senha.",
   travar: "O app ficou um tempo fora da tela. Digite a senha para continuar.",
 };
@@ -80,8 +80,9 @@ export function pedirSenhaDaBase(cab, motivo = "inicio") {
       const lembrar = !$("cf-lembrar").closest("label").hidden && $("cf-lembrar").checked;
       fechar();
       if (usarRecuperacao) {
-        setTimeout(() => alert("Base aberta com a chave de recuperação. Para escolher uma senha nova, " +
-          "use o programa do computador: Configurações → Proteger a base com senha → Trocar a senha."), 100);
+        setTimeout(() => alert("Base aberta com a chave de recuperação. Para escolher uma senha nova: " +
+          "Configurações → Base protegida com senha → Trocar a senha (com a sincronização pelo computador, " +
+          "no programa do computador)."), 100);
       }
       ok({ chave, lembrar });
     };
