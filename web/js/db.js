@@ -528,12 +528,16 @@ export function exportarArquivo() {
   return cripto.selar(db.export());
 }
 
+/** Uma cópia antiga (bytes), embaralhada com a proteção em uso. */
+export const selarCopia = (bytes) => cripto.selar(bytes);
+
 export async function apagarTudo() {
   db.close();
   db = new SQL.Database();
   criarEsquema();
   await idbApagar();
   await cripto.esquecer();
+  await cripto.mudancaEnviada(cripto.mudancaAEnviar());   // nada mais a enviar daqui
   mudou(true, "apagar");
 }
 

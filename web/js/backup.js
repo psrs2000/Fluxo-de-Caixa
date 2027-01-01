@@ -87,6 +87,33 @@ export function fazerBackup({ pedir = false, forcar = false } = {}) {
   return andamento.finally(() => { andamento = null; });
 }
 
+/**
+ * A base acabou de ser protegida aqui: embaralha, com a mesma chave, os backups
+ * antigos da pasta (se o navegador já deixa gravar nela). Devolve quantos.
+ */
+export async function protegerCopias() {
+  const e = estado();
+  if (!suportado || !e.ligado) return 0;
+  const h = await pasta();
+  if (!h || !(await permitido(h, false))) return 0;
+  let feitas = 0;
+  for await (const [n, item] of h.entries()) {
+    if (item.kind !== "file" || !/^backup_auto_.*\.db$/.test(n)) continue;
+    try {
+      const bytes = new Uint8Array(await (await item.getFile()).arrayBuffer());
+      if (new TextDecoder().decode(bytes.slice(0, 15)) !== "SQLite format 3") continue;
+      const selado = await db.selarCopia(bytes);
+      const w = await item.createWritable();
+      await w.write(selado);
+      await w.close();
+      feitas++;
+    } catch (_) { /* fica como estava */ }
+  }
+  pendente = true;            // e a cópia desta abertura vai embaralhada
+  fazerBackup();
+  return feitas;
+}
+
 async function escolherPasta() {
   let h;
   try {

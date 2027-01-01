@@ -549,3 +549,15 @@ body.boas-vindas main, body.boas-vindas nav.abas { visibility: hidden; }
 }
 .nv1-opcoes small { font-size: 13px; font-weight: 400; opacity: .9; }
 .nv1-opcoes button[data-fechar] { align-items: center; color: var(--suave); }
+
+/* ── proteger a base com senha (js/protecao.js) ─────────────────────── */
+#s-prot-botoes button[hidden] { display: none; }
+.b-link { align-self: flex-start; border: 0; background: none; padding: 2px 0; color: var(--azul); text-decoration: underline; font-size: 13px; }
+.pr-aviso:not(:empty) { background: #fff8e1; border: 1px solid #ffe082; border-radius: 8px; padding: 8px 10px; color: #6d4c00; }
+.pk-chave {
+  margin: 0; padding: 14px 8px; text-align: center; font: 700 clamp(15px, 4.6vw, 20px) / 1.4 ui-monospace, Consolas, "Courier New", monospace;
+  letter-spacing: .5px; background: #f1f8e9; border: 1px solid #aed581; border-radius: 8px; word-break: break-all; user-select: all;
+}
+.pk-msg { color: var(--pos); min-height: 1.2em; }
+#s-prot-botoes { flex-wrap: wrap; margin-bottom: 6px; }
+#s-prot-botoes button { flex: 1 1 140px; }

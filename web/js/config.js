@@ -2,12 +2,12 @@
 // (js/backup.js) e lembrete de cópia de segurança.
 
 import * as db from "./db.js";
-import { lerConfig, gravarConfig, ultimaCopia, toast } from "./ui.js";
+import { lerConfig, gravarConfig, ultimaCopia } from "./ui.js";
 import { fazerCopia } from "./arquivo.js";
 import { temSenha, definirSenha, removerSenha } from "./senha.js";
-import * as cripto from "./cripto.js";
+import { iniciarProtecao } from "./protecao.js";
 
-export const VERSAO_APP = "0.8.1";
+export const VERSAO_APP = "0.8.2";
 const PADRAO = { avisoPassado: 400, avisoFuturo: 0, lembreteDias: 7 };
 const DIA = 86400000;
 const $ = (id) => document.getElementById(id);
@@ -36,7 +36,7 @@ export function iniciarConfig() {
   }
   $("s-copiar").onclick = fazerCopia;
   ligarSenha();
-  ligarProtecao();
+  iniciarProtecao();
   $("s-versao").textContent = `Fluxo de Caixa — versão web ${VERSAO_APP}.`;
   document.addEventListener("copia-feita", verificarLembrete);
   db.aoMudar(verificarLembrete);
@@ -72,27 +72,6 @@ function verificarLembrete() {
   el.querySelector('[data-acao="depois"]').onclick = () => {
     try { localStorage.setItem("fluxo.lembreteAdiado", String(Date.now())); } catch (_) { /* ignora */ }
     el.hidden = true;
-  };
-}
-
-// ── base protegida com senha (ligada no programa do computador) ───────────
-function statusProtecao() {
-  const p = cripto.ativa();
-  $("s-prot-status").innerHTML = p
-    ? "<b class='senha-ativa'>A base está protegida com senha.</b> O dados.db e a cópia guardada neste aparelho ficam embaralhados."
-    : "<b>A base não está protegida.</b> Para proteger, use o programa do computador: Configurações → Proteger a base com senha.";
-  $("s-prot-lembrar-l").hidden = !p;
-  $("s-prot-lembrar").checked = !!(p && p.lembrada);
-  $("s-senha-bloco").hidden = !!p && !temSenha();   // a senha de acesso antiga não é preciso
-}
-
-function ligarProtecao() {
-  statusProtecao();
-  cripto.aoMudar(statusProtecao);
-  $("s-prot-lembrar").onchange = async () => {
-    await cripto.lembrarAqui($("s-prot-lembrar").checked);
-    toast($("s-prot-lembrar").checked ? "A senha fica lembrada neste aparelho."
-      : "Neste aparelho, o app vai pedir a senha ao abrir e ao voltar depois de 5 minutos fora da tela.");
   };
 }
 

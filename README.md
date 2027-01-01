@@ -634,9 +634,15 @@ Normalmente o `dados.db` é um arquivo comum: quem tiver uma cópia dele — num
 
 **Bom saber:**
 
-- **No celular (versão web):** a web abre a base protegida com a **mesma senha** (seção 12.7). A proteção é ligada, trocada e tirada só aqui, no programa do computador. A sincronização — pelo Google Drive ou pelo Tailscale — continua igual, só que o arquivo que vai e vem já sai embaralhado. **Atualize a versão web antes de ligar a proteção:** as versões anteriores à 0.8.0 não abrem a base protegida (o arquivo fica intacto, só não sincroniza).
+- **No celular (versão web):** a web abre a base protegida com a **mesma senha** (seção 12.7). A sincronização — pelo Google Drive ou pelo Tailscale — continua igual, só que o arquivo que vai e vem já sai embaralhado. **Atualize a versão web antes de ligar a proteção:** as versões anteriores à 0.8.0 não abrem a base protegida (o arquivo fica intacto, só não sincroniza).
+- **Quem liga a proteção:** com a sincronização **pelo Tailscale** (seção 14), a proteção é ligada, trocada e tirada só aqui, no programa do computador, e o celular acompanha. Com a base **numa pasta do Google Drive** (seção 13), dá para fazer isso aqui ou na versão web (seção 12.7), e o programa acompanha o que foi feito lá (veja o próximo item).
+- **Proteção mudada em outro aparelho** (base numa pasta do Google Drive): o programa percebe quando o `dados.db` muda, como já faz com os lançamentos.
+  - **Protegida lá:** o programa pede a senha, com o aviso *"A base foi protegida com senha em outro aparelho"*. Com a senha certa, segue normalmente. As cópias da pasta **backups** e o `pluggy.json` também passam a ser embaralhados. Se você clicar em **Cancelar**, o programa avisa e fecha, sem mexer no arquivo. Ao abrir de novo, ele pede a senha outra vez.
+  - **Senha trocada lá:** o programa acompanha sozinho, sem pedir nada. Na próxima vez que ele pedir a senha, vale a nova.
+  - **Protegida de novo, com outra senha:** o programa pede a senha nova, com o aviso de que é outra senha.
+  - **Proteção tirada lá:** o programa volta a gravar o `dados.db` sem embaralhar e avisa na barra de baixo.
 - **Google Drive ou OneDrive:** a nuvem ainda guarda, por alguns dias, as versões antigas do `dados.db`, de antes da proteção, sem embaralhar. Para apagá-las, no site do Drive: botão direito no `dados.db` → **Informações do arquivo → Gerenciar versões**.
-- **Versões antigas do programa** (1.08 ou anteriores) não abrem a base protegida: dão erro e não mexem no arquivo. Use a versão nova em todos os computadores.
+- **Versões antigas do programa** (1.08 ou anteriores) não abrem a base protegida: dão erro e não mexem no arquivo. Use a versão nova (1.09 ou mais nova) em todos os computadores.
 - **Rodando pelo código (Python):** a proteção precisa do Python 3.11 ou mais novo e do pacote `cryptography` (o `pip install -r requirements.txt` já instala). Sem ele, o quadro avisa o que falta e, no lugar dele, aparece o antigo **Senha de Acesso**, que só pede uma senha ao abrir o programa (o arquivo continua legível por fora).
 - **A senha de acesso antiga** (das versões anteriores) só impedia de abrir o programa: o `dados.db` continuava legível por fora. Ao proteger a base, ela é removida. Se ela ainda existir, o quadro mostra o botão **Remover a senha antiga**.
 
@@ -820,7 +826,7 @@ As abas **Tabela** (Tabela Dinâmica), **Dashboard**, **Médias** e **Categorias
 
 - **Sincronização:** é o primeiro bloco das Configurações. Dois caminhos: **☁️ Conectar ao Google Drive** (seção 13) ou **🖥️ Conectar ao computador (Tailscale)** (seção 14). Com um deles ligado, os botões de conectar dão lugar ao botão de **trocar para o outro** (ex.: **🖥️ Trocar para o computador (Tailscale)**), sem precisar desconectar antes.
 - **Validação de datas:** igual à do computador (seção 9.4).
-- **Base protegida com senha:** mostra se a base está protegida (a proteção é ligada no programa do computador, seção 9.2) e, se estiver, a caixinha **Lembrar a senha neste aparelho**. Veja a seção 12.7.
+- **Base protegida com senha:** mostra se a base está protegida e tem os botões para **proteger com senha**, **trocar a senha**, criar uma **nova chave de recuperação** e **tirar a proteção**. Com a base protegida, aparece também a caixinha **Lembrar a senha neste aparelho**. Com a sincronização pelo computador (Tailscale), os botões não aparecem: a proteção é a do programa do computador. Veja a seção 12.7.
 - **Senha de acesso:** mesmas regras do computador (pelo menos 4 caracteres, digitada duas vezes). É pedida ao abrir o app e também quando ele volta depois de **5 minutos fora da tela** — no celular o app quase nunca é "fechado" de verdade. Cada aparelho tem a sua senha. Se esquecer, a tela de entrada tem **Esqueci a senha**: ele **apaga os dados daquele aparelho** (pedindo confirmação duas vezes) para você recomeçar a partir de uma cópia (`dados.db`) — ou, com a sincronização, conectando de novo ao Google Drive ou ao computador (seções 13.4 e 14.6). Com a base protegida com senha, esta senha não é mais usada e o bloco some: quem pede a senha é a base.
 - **Backup automático** (só no **Chrome ou Edge do computador**): marque **Fazer backup automático** e escolha a pasta. A cópia tem o mesmo nome do programa do computador (`backup_auto_AAAAMMDD_HHMMSS.db`) e ficam só as **10 mais recentes**. Como o navegador não avisa com segurança quando a aba é fechada, a cópia é gravada **enquanto você usa**: 2 minutos depois da última alteração e ao sair do app — cada abertura do app vira um arquivo. Escolhendo uma pasta do OneDrive, Google Drive ou Dropbox, a cópia vai também para a nuvem.
   > Ao reabrir o app, o navegador pode pedir de novo licença para usar a pasta: aparece um aviso na aba Dados com o botão **Permitir**. Se o navegador oferecer *"Permitir em todas as visitas"*, escolha essa opção.
@@ -837,7 +843,7 @@ As abas **Tabela** (Tabela Dinâmica), **Dashboard**, **Médias** e **Categorias
 | **Quantos lançamentos a lista mostra** | 500 (configurável) | 100 por vez, com **Mostrar mais** |
 | **Desfazer** | Fica disponível até a próxima operação (Ctrl+Z) | As **últimas 20** ações, uma de cada vez: botão **↶ Desfazer** na aba Dados ou **Ctrl+Z** no computador |
 | **Banco de dados** | Pode trocar de arquivo `.db` em Configurações | Um banco por aparelho; troca-se com **Arquivo → Abrir dados.db** |
-| **Senha** | Base protegida: pedida ao abrir (ou lembrada no computador) | A mesma senha da base, ao abrir e depois de 5 minutos fora da tela (ou lembrada no aparelho). A proteção só é ligada no computador |
+| **Senha** | Base protegida: pedida ao abrir (ou lembrada no computador) | A mesma senha da base, ao abrir e depois de 5 minutos fora da tela (ou lembrada no aparelho). A proteção é ligada aqui mesmo ou no computador; com a sincronização pelo Tailscale, só no computador |
 | **Backup automático** | Ao fechar o programa | Enquanto usa (só Chrome/Edge no computador); no celular, lembrete de cópia |
 | **Sincronização** | Pela pasta do **Google Drive para computador** (o programa percebe quando o arquivo muda e atualiza a tela), ou atendendo o celular direto, **pelo Tailscale** | **Direto com o Google Drive** (seção 13) ou **direto com o programa do computador**, pelo Tailscale (seção 14) |
 | **Itens marcados nas Médias** | Começam desmarcados a cada abertura | Ficam lembrados |
@@ -845,17 +851,46 @@ As abas **Tabela** (Tabela Dinâmica), **Dashboard**, **Médias** e **Categorias
 
 ### 12.7 Base protegida com senha
 
-Se a base foi protegida no programa do computador (seção 9.2), a versão web pede **a mesma senha**:
+A base pode ser protegida aqui mesmo, na versão web, ou no programa do computador (seção 9.2). Vale **a mesma senha** em todos os aparelhos.
+
+**Para proteger na versão web:**
+
+1. Em **Configurações → Base protegida com senha**, toque em **🔐 Proteger com senha**.
+2. Digite a senha duas vezes (pelo menos 6 letras ou números). Marque **Lembrar neste aparelho** se não quiser digitá-la toda vez (veja abaixo). Toque em **Continuar**.
+3. O app mostra a **chave de recuperação**: 30 letras e números, em 6 grupos de 5. É ela que abre a base se você esquecer a senha. **Anote num papel** e guarde num lugar seguro. Também dá para **Copiar** ou **Salvar em arquivo** (vai para a pasta de downloads), mas não guarde esse arquivo junto da base, nem na mesma pasta do Google Drive. Marque **Guardei a chave de recuperação num lugar seguro** e toque em **Continuar**.
+4. Pronto: a cópia guardada no aparelho passa a ser embaralhada. Com o Google Drive, o `dados.db` de lá também vai embaralhado, e o app lembra de apagar as versões antigas dele (seção 9.2). Com o backup automático (Chrome ou Edge no computador), as cópias que já estavam na pasta também são protegidas.
+
+![Protegendo a base na versão web: a senha e a chave de recuperação (esta foi sorteada num teste)](manual_assets/29_web_proteger.png)
+
+> **Antes de proteger, atualize os outros aparelhos.** A janela avisa: se o programa do computador usa o mesmo `dados.db` pela pasta do Google Drive, ele precisa ser a versão **1.09** ou mais nova. Nos outros aparelhos, a versão web precisa ser a **0.8.0** ou mais nova. As mais antigas não abrem a base protegida. Nada se perde: é só atualizar.
+
+> **Atenção — não tem volta:** sem a senha e sem a chave de recuperação, ninguém abre a base: nem você, nem quem fez o programa.
+
+**Os outros botões** aparecem com a base protegida:
+
+| Botão | O que faz |
+|---|---|
+| **Trocar a senha** | Pede a senha atual e a senha nova. Sem a senha atual, toque em **Esqueci a senha atual (usar a chave de recuperação)**. A chave de recuperação continua a mesma. Nos outros aparelhos, passe a usar a senha nova |
+| **Nova chave de recuperação** | Pede a senha atual e mostra uma chave nova, como no passo 3. A antiga deixa de abrir a base |
+| **Tirar a proteção** | Pede a senha atual. O `dados.db` volta a ser gravado sem embaralhar. Os backups antigos continuam protegidos (abrem com a senha daquela época) |
+
+Com a sincronização **pelo computador (Tailscale)**, esses botões não aparecem: a proteção é ligada, trocada e tirada no programa do computador (seção 9.2), e o celular acompanha. Se um celular protegido sozinho for conectado a um computador sem proteção, o app avisa antes que a proteção do celular será tirada.
+
+**Sem internet:** dá para proteger, trocar a senha ou tirar a proteção sem internet. A mudança vai para o Google Drive quando a internet voltar, mesmo que o app seja fechado antes. O que os outros aparelhos lançaram nesse meio-tempo é juntado.
+
+**Um aparelho protegido sozinho** (sem sincronização) que depois conecta a um `dados.db` do Google Drive: se o de lá for protegido, vale a proteção de lá, e o app pede a senha dele. Se o de lá não for protegido, ele passa a ficar protegido com a senha deste aparelho.
+
+**Ao abrir, a versão web pede a senha:**
 
 ![A senha da base no celular e o bloco das Configurações](manual_assets/25_web_senha.png)
 
-- **Quando pede:** ao abrir o app; quando a sincronização encontra o `dados.db` protegido (na primeira vez, ou depois que a proteção foi ligada no computador); ao abrir um `dados.db` protegido pela aba **Arquivo**; e quando o app volta depois de **5 minutos fora da tela**.
+- **Quando pede:** ao abrir o app; quando a sincronização encontra o `dados.db` protegido (na primeira vez, ou depois que a proteção foi ligada em outro aparelho); ao abrir um `dados.db` protegido pela aba **Arquivo**; e quando o app volta depois de **5 minutos fora da tela**.
 - **Lembrar neste aparelho:** o app guarda a chave da base no próprio navegador, de um jeito que nem o app consegue ler (ela só serve para abrir a base, naquele aparelho), e não pede mais a senha. Dá para desmarcar depois, em **Configurações → Base protegida com senha**. Sem "Lembrar", a cópia guardada no aparelho também fica embaralhada: se o celular for perdido, ninguém lê os dados sem a senha.
-- **Esqueci a senha (usar a chave de recuperação):** digite a chave de recuperação (com ou sem os tracinhos, em maiúsculas ou minúsculas). Depois, escolha uma senha nova no programa do computador (**Trocar a senha...**).
+- **Esqueci a senha (usar a chave de recuperação):** digite a chave de recuperação (com ou sem os tracinhos, em maiúsculas ou minúsculas). Depois, escolha uma senha nova em **Configurações → Trocar a senha**. Com a sincronização pelo computador (Tailscale), a senha nova é escolhida no programa do computador (**Trocar a senha...**).
 - **Não tenho a senha nem a chave:** aparece só na abertura do app. Apaga os dados deste aparelho e desliga a sincronização — o `dados.db` do computador ou do Google Drive **não muda**.
-- **Senha trocada no computador:** a sincronização continua, sem pedir nada; quando o app pedir a senha de novo, vale a nova.
+- **Senha trocada em outro aparelho:** a sincronização continua, sem pedir nada; quando o app pedir a senha de novo, vale a nova.
 - **Proteção ligada de novo com outra senha:** o app pede a senha nova. Se você tocar em **Cancelar**, o indicador mostra **Falta a senha** e a aba Dados mostra o botão **Digitar a senha**. Enquanto isso, o que você lançar fica guardado no aparelho e vai assim que a senha for digitada.
-- **Proteção tirada no computador:** o app percebe na sincronização seguinte e volta a guardar a cópia sem embaralhar.
+- **Proteção tirada em outro aparelho:** o app percebe na sincronização seguinte e volta a guardar a cópia sem embaralhar.
 - As cópias da aba **Arquivo** (**Fazer cópia agora**, **Baixar cópia**) e o backup automático saem embaralhados, como o `dados.db`, e abrem com a mesma senha.
 
 ---
@@ -918,7 +953,7 @@ Faça nesta ordem — primeiro no computador, depois no celular:
 | ☁️ **Sem internet** ou **Aguardando internet** | Sem conexão. Pode continuar usando: as alterações ficam guardadas no aparelho e vão sozinhas quando a internet voltar |
 | ☁️ **Entrar de novo** | O Google pediu para confirmar a conta. Toque em **Entrar** (na faixa amarela da aba Dados ou em Configurações) e escolha a conta |
 | ☁️ **Erro** | Algo impediu a sincronização. A explicação aparece em Configurações |
-| ☁️ **Falta a senha** | O `dados.db` está protegido com senha (seção 9.2) e a senha não foi digitada. Toque em **Digitar a senha** (na faixa da aba Dados ou em Configurações) |
+| ☁️ **Falta a senha** | O `dados.db` está protegido com senha (seções 9.2 e 12.7) e a senha não foi digitada. Toque em **Digitar a senha** (na faixa da aba Dados ou em Configurações) |
 
 - **Embaixo do nome do app**, no topo, aparece o **e-mail da conta Google** em uso — assim fica fácil saber de qual conta são os dados que você está vendo.
 - Em **Configurações** aparecem a conta, o arquivo (*Meu Drive › Fluxo de Caixa › dados.db*), a hora da última conferência e os botões **🔄 Sincronizar agora** e **📂 Trocar arquivo**.
@@ -1063,10 +1098,13 @@ A opção fica lembrada: nas próximas vezes, o programa já abre atendendo o ce
 ## 15. Perguntas frequentes e dicas
 
 **"Esqueci a senha da base protegida."**
-No computador, na janela que pede a senha, clique em **Esqueci a senha**, digite a chave de recuperação e escolha uma senha nova (seção 9.2). No celular, toque em **Esqueci a senha (usar a chave de recuperação)** e digite a chave; a senha nova é escolhida no computador (seção 12.7). Sem a senha e sem a chave, não há como abrir a base — nem as cópias de backup feitas com a proteção ligada.
+No computador, na janela que pede a senha, clique em **Esqueci a senha**, digite a chave de recuperação e escolha uma senha nova (seção 9.2). No celular, toque em **Esqueci a senha (usar a chave de recuperação)**, digite a chave e depois escolha uma senha nova em **Configurações → Trocar a senha** (com o Tailscale, no programa do computador; seção 12.7). Sem a senha e sem a chave, não há como abrir a base — nem as cópias de backup feitas com a proteção ligada.
 
 **"Protegi a base com senha e o celular parou de sincronizar."**
 Atualize a versão web: feche o app e abra de novo (a versão aparece no fim das Configurações e precisa ser a 0.8.0 ou mais nova). Depois disso, ela pede a mesma senha do computador (seção 12.7).
+
+**"Protegi a base no celular e o programa do computador deu erro."**
+Com a base numa pasta do Google Drive, o programa precisa ser a versão 1.09 ou mais nova. As mais antigas não abrem a base protegida, mas também não mexem no arquivo. Instale a versão nova e abra o programa: ele pede a mesma senha do celular (seção 9.2).
 
 **"Lancei um gasto com o sinal errado (positivo em vez de negativo) e agora os totais estão errados."**
 Vá até a aba Dados, encontre o lançamento na tabela (use os filtros para achar mais rápido), clique nele para carregá-lo no formulário, corrija o Valor e clique em "Atualizar".

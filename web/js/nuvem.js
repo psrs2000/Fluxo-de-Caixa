@@ -64,6 +64,8 @@ const txt = (p, k) => ((p && p.textos && p.textos[k]) || TEXTOS[k]);
 
 /** Sincronização ligada: conectado e com o arquivo escolhido. */
 export const ativo = () => { const p = prov(); return !!p && p.conectado() && !!estado().arquivo; };
+/** Por onde sincroniza ("gdrive", "onedrive", "computador"), ou "" sem sincronização. */
+export const provedorEscolhido = () => (prov() ? estado().provedor : "");
 /** Nome da nuvem em uso ("Google Drive", "OneDrive"), para os avisos das outras telas. */
 export const nomeNuvem = () => nomeDe(prov());
 
@@ -74,9 +76,12 @@ const lerCopia = async (k) => { const b = await lerObj(k); return b ? cripto.abr
 const guardarCopia = async (k, bytes) => db.guardarObjeto(k, await cripto.selar(bytes));
 const lerBase = () => lerCopia(OBJ_BASE);
 const gravarBase = (bytes) => guardarCopia(OBJ_BASE, bytes);
-/** O arquivo de lá, aberto (pede a senha se ele é protegido e a chave não está aqui). */
-const baixarAberto = async (p, m) => {
-  const plano = await cripto.abrir(await p.baixar(m), { motivo: "nuvem", pedirSenha: !semSenha });
+/**
+ * O arquivo de lá, aberto (pede a senha se ele é protegido e a chave não está aqui).
+ * A proteção segue o arquivo de lá — menos se ela mudou aqui e ainda não foi enviada.
+ */
+const baixarAberto = async (p, m, segue = !cripto.mudancaAEnviar()) => {
+  const plano = await cripto.abrir(await p.baixar(m), { motivo: "nuvem", pedirSenha: !semSenha, segue });
   semSenha = false;
   return plano;
 };
@@ -134,7 +139,8 @@ async function umaRodada() {
     }
     if (geracao !== g0) continue;                        // mexeram aqui durante o download: recomeça
     atualizarCaminho(m);
-    const pendente = estado().pendente;
+    const protecaoNova = cripto.mudancaAEnviar();        // ligada, trocada ou tirada aqui: vai do jeito novo
+    const pendente = estado().pendente || !!protecaoNova;
     if (!remoto && !pendente) {                          // nada mudou, nem aqui nem lá
       gravar({ versao: m.versao, cTag: m.cTag, ultimo: Date.now() });
       return;
@@ -162,6 +168,7 @@ async function umaRodada() {
       throw err;
     }
     await gravarBase(envio);
+    await cripto.mudancaEnviada(protecaoNova);
     if (novo.intruso) {
       // outra gravação entrou bem no meio do envio: ela é juntada na próxima rodada
       await guardarCopia(OBJ_V0, naNuvem);
@@ -326,10 +333,25 @@ async function usarArquivo(id) {
   const SQL = db.motor(), p = prov();
   const caminho = p.navegaPastas ? caminhoTexto() : ((mostrados.get(id) || {}).caminho || p.nome);
   $("nv-itens").innerHTML = `<li class="nv-info">Abrindo o arquivo…</li>`;
-  let m, bytes;
+  let m, bytes, protecaoNova = cripto.mudancaAEnviar();
   try {
     m = await p.meta(id);
-    bytes = await baixarAberto(p, m);
+    const bruto = await p.baixar(m);
+    // o arquivo de lá protegido: vale a proteção dele. Comum: vale a deste aparelho,
+    // menos com o computador (Tailscale), onde a proteção é ligada no programa
+    let segue = cripto.protegido(bruto) || !cripto.ativa();
+    if (!segue && p.id === "computador") {
+      if (!confirm("Este aparelho está protegido com senha, e o dados.db do computador não.\n\n" +
+        "Com o computador (Tailscale), a proteção é ligada no programa do computador. Se continuar, " +
+        "a proteção deste aparelho é tirada. Continuar?")) return listarPasta();
+      segue = true;
+    }
+    bytes = await cripto.abrir(bruto, { motivo: "nuvem", segue });
+    semSenha = false;
+    if (segue && protecaoNova) {               // a do arquivo de lá venceu
+      await cripto.mudancaEnviada(protecaoNova);
+      protecaoNova = "";
+    }
   } catch (e) {
     alert(e.message);
     return listarPasta();
@@ -355,6 +377,8 @@ async function usarArquivo(id) {
       alert(e instanceof ErroConflito ? `O arquivo acabou de mudar no ${p.nome}. Escolha-o de novo.` : e.message);
       return listarPasta();
     }
+    await cripto.mudancaEnviada(protecaoNova);
+    protecaoNova = "";
   }
   db.abrirArquivo(final, "nuvem");
   limparDesfazer();               // outro arquivo: os passos de desfazer do anterior não valem aqui
@@ -371,10 +395,12 @@ async function usarArquivo(id) {
   situacao("ok");
   registrarCopia();
   document.dispatchEvent(new Event("nuvem-ligada"));
-  toast(modo === "juntar"
+  toast((modo === "juntar"
     ? `Sincronização ligada. ${junto.novos} lançamento${junto.novos > 1 ? "s" : ""} deste aparelho ${junto.novos > 1 ? "foram acrescentados" : "foi acrescentado"} ao ${p.nome}.`
-    : `Sincronização ligada: ${db.registros().length} lançamentos.`, null, 6000);
-  if (versao.intruso) sincronizar();
+    : `Sincronização ligada: ${db.registros().length} lançamentos.`) +
+    (protecaoNova ? ` O dados.db do ${p.nome} passa a ficar protegido com a senha deste aparelho.` : ""), null, 7000);
+  // o arquivo de lá é comum e este aparelho foi protegido aqui: vai embaralhado na próxima rodada
+  if (versao.intruso || protecaoNova) sincronizar();
 }
 
 function perguntarPrimeiraVez(p, soAqui, naNuvem) {
@@ -412,6 +438,7 @@ async function criarArquivo() {
     return;
   }
   await gravarBase(bytes);
+  await cripto.mudancaEnviada(cripto.mudancaAEnviar());
   gravar({
     arquivo: { id: novo.id, nome: novo.nome, caminho: novo.caminho || caminhoTexto() },
     versao: novo.versao, cTag: novo.cTag, pendente: false, ultimo: Date.now(), entrar: false, intruso: "",
@@ -591,6 +618,7 @@ const CHIP = {
 };
 
 function desenhar() {
+  document.dispatchEvent(new Event("nuvem-desenhada"));   // (o quadro da proteção depende de por onde sincroniza)
   const e = estado(), p = prov(), lista = configurados();
   const con = !!p && p.conectado(), liga = con && !!e.arquivo;
   $("nv-bloco").hidden = !lista.length;

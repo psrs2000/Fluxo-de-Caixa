@@ -313,14 +313,17 @@
           <input type="number" id="s-fut" min="0" step="1" inputmode="numeric"> dias no futuro</label>
         <p><small>0 no futuro = qualquer data futura avisa.</small></p>
       </div>
-      <div class="bloco">
+      <div class="bloco" id="s-prot-bloco">
         <h2>Base protegida com senha</h2>
         <p id="s-prot-status"></p>
+        <div class="linha-botoes" id="s-prot-botoes">
+          <button type="button" id="s-prot-ligar" class="primario">🔐 Proteger com senha</button>
+          <button type="button" id="s-prot-trocar">Trocar a senha</button>
+          <button type="button" id="s-prot-chave">Nova chave de recuperação</button>
+          <button type="button" id="s-prot-tirar" class="perigo">Tirar a proteção</button>
+        </div>
         <label class="chk" id="s-prot-lembrar-l" hidden><input type="checkbox" id="s-prot-lembrar"> Lembrar a senha neste aparelho</label>
-        <p><small>A proteção é ligada no programa do computador. Com ela, o dados.db (no computador ou na
-          nuvem) e a cópia guardada neste aparelho ficam embaralhados: sem a senha ou a chave de
-          recuperação, não servem para nada. Sem “Lembrar”, o app pede a senha ao abrir e quando volta
-          depois de 5 minutos fora da tela.</small></p>
+        <p><small id="s-prot-nota"></small></p>
       </div>
       <div class="bloco" id="s-senha-bloco">
         <h2>Senha de acesso</h2>
@@ -593,6 +596,59 @@
         <button value="nuvem"><b id="nv1-nuvem-titulo">Ficar só com os da nuvem</b><small id="nv1-nuvem-txt"></small></button>
         <button value="" data-fechar>Cancelar</button>
       </div>
+    </form>
+  </dialog>
+
+  <!-- ── proteger a base: senhas (js/protecao.js) ─────────────────────────── -->
+  <dialog id="dlg-prot">
+    <form id="pr-form" method="dialog" class="folha" novalidate>
+      <header>
+        <h2 id="pr-titulo">Proteger com senha</h2>
+        <button type="button" class="fechar" data-fechar aria-label="Fechar">✕</button>
+      </header>
+      <p id="pr-texto" class="dica"></p>
+      <label class="campo" id="pr-atual-l"><span id="pr-atual-rot">Senha atual</span>
+        <input type="password" id="pr-atual" autocomplete="current-password" spellcheck="false"></label>
+      <button type="button" id="pr-esqueci" class="b-link">Esqueci a senha atual (usar a chave de recuperação)</button>
+      <label class="campo" id="pr-nova-l"><span id="pr-nova-rot">Senha</span>
+        <input type="password" id="pr-nova" autocomplete="new-password" spellcheck="false"
+          placeholder="pelo menos 6 letras ou números"></label>
+      <label class="campo" id="pr-repetir-l">Repita a senha
+        <input type="password" id="pr-repetir" autocomplete="new-password" spellcheck="false"></label>
+      <label class="chk" id="pr-lembrar-l"><input type="checkbox" id="pr-lembrar"> Lembrar neste aparelho (não pedir a senha ao abrir o app)</label>
+      <p id="pr-aviso" class="dica pr-aviso"></p>
+      <p id="pr-erro" class="tr-erro" role="alert"></p>
+      <footer>
+        <span class="espaco"></span>
+        <button type="button" data-fechar>Cancelar</button>
+        <button id="pr-ok" class="primario">Continuar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- ── proteger a base: a chave de recuperação ───────────────────────── -->
+  <dialog id="dlg-prot-chave">
+    <form id="pk-form" method="dialog" class="folha">
+      <header>
+        <h2>Guarde a chave de recuperação</h2>
+        <button type="button" class="fechar" data-fechar aria-label="Fechar">✕</button>
+      </header>
+      <p class="dica">Esta é a <b>chave de recuperação</b> da sua base. Se você esquecer a senha, é com ela
+        que a base abre. <b>Sem a senha e sem esta chave, ninguém consegue abrir a base — nem você.</b></p>
+      <p id="pk-chave" class="pk-chave"></p>
+      <p class="dica">Anote num papel e guarde num lugar seguro. Se salvar em arquivo, não deixe junto da base
+        (nem na mesma pasta do Google Drive).</p>
+      <div class="linha-botoes">
+        <button type="button" id="pk-copiar">Copiar</button>
+        <button type="button" id="pk-salvar">Salvar em arquivo</button>
+      </div>
+      <p id="pk-msg" class="dica pk-msg" role="status"></p>
+      <label class="chk"><input type="checkbox" id="pk-guardei"> Guardei a chave de recuperação num lugar seguro</label>
+      <footer>
+        <span class="espaco"></span>
+        <button type="button" data-fechar>Cancelar</button>
+        <button id="pk-ok" class="primario" disabled>Continuar</button>
+      </footer>
     </form>
   </dialog>
 
